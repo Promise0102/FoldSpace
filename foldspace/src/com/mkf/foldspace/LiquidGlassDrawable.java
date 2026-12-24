@@ -7,6 +7,7 @@ import android.view.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.WeakHashMap;
+import static com.mkf.foldspace.RenderNative.Glass.*;
 
 /**
  * Native adapter for QmDeve/AndroidLiquidGlassView's MIT AGSL shader and RenderNode pipeline.
@@ -17,7 +18,7 @@ final class LiquidGlassDrawable extends Drawable {
     private static final WeakHashMap<View,Backdrop> BACKDROPS=new WeakHashMap<>();
     private static boolean capturing;
     private final View host;
-    private final float corner;
+    private final RenderNative.Glass glass;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect=new RectF();
     private final Path clip=new Path();
@@ -25,11 +26,13 @@ final class LiquidGlassDrawable extends Drawable {
     private boolean unsupported;
     private float touchX=.3f,touchY=.2f;
     private int opacity=255;
-    LiquidGlassDrawable(View host,float radius){this.host=host;corner=SpaceStyle.dp(host.getContext(),radius);}
+    LiquidGlassDrawable(View host,float radius){this.host=host;glass=new RenderNative.Glass(radius);}
     static boolean isCapturing(){return capturing;}
     @Override public void draw(Canvas canvas){
         if(capturing || getBounds().isEmpty())return;
-        rect.set(getBounds());float radius=Math.min(corner,Math.min(rect.width(),rect.height())/2f);
+        Rect bounds=getBounds();
+        if(!glass.prepare(bounds.width(),bounds.height(),host.getResources().getDisplayMetrics().density,host.isPressed()))return;
+        rect.set(bounds);float radius=glass.values[RADIUS];
         clip.reset();clip.addRoundRect(rect,radius,radius,Path.Direction.CW);int save=canvas.save();canvas.clipPath(clip);
         boolean drawn=false;
         if(Build.VERSION.SDK_INT>=33 && canvas.isHardwareAccelerated() && !unsupported){
@@ -37,16 +40,16 @@ final class LiquidGlassDrawable extends Drawable {
                 if(renderer==null)renderer=new Api33(host);
                 View root=host;while(root.getParent() instanceof View){root=(View)root.getParent();if(root instanceof SpacePanel)break;}
                 Backdrop backdrop=BACKDROPS.get(root);if(backdrop==null){backdrop=new Backdrop();BACKDROPS.put(root,backdrop);}backdrop.record(root);
-                renderer.draw(canvas,backdrop.node,root,host,rect,radius,host.isPressed());drawn=true;
+                renderer.draw(canvas,backdrop.node,root,host,rect,glass);drawn=true;
             }catch(RuntimeException error){unsupported=true;android.util.Log.w("FoldSpaceGlass","Using glass fallback on this renderer",error);}
         }
         if(!drawn){paint.setShader(new LinearGradient(0,0,rect.width(),rect.height(),new int[]{0xAA8BADD2,0x88526A9B,0xAA233A61},null,Shader.TileMode.CLAMP));paint.setAlpha(opacity);canvas.drawRect(rect,paint);paint.setShader(null);}
         paint.setAlpha(opacity);paint.setColor(host.isPressed()?0x3649BFFF:0x164C8BF2);canvas.drawRect(rect,paint);
-        float highlight=Math.max(1,Math.max(rect.width(),rect.height())*.85f);
+        float highlight=glass.values[HIGHLIGHT];
         paint.setAlpha(opacity);paint.setShader(new RadialGradient(rect.left+rect.width()*touchX,rect.top+rect.height()*touchY,highlight,new int[]{host.isPressed()?0x85FFFFFF:0x3DFFFFFF,0x00FFFFFF},null,Shader.TileMode.CLAMP));canvas.drawRect(rect,paint);paint.setShader(null);
         canvas.restoreToCount(save);
-        rect.inset(SpaceStyle.dp(host.getContext(),1)*.5f,SpaceStyle.dp(host.getContext(),1)*.5f);
-        paint.setAlpha(opacity);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1,host.getResources().getDisplayMetrics().density*.65f));
+        rect.inset(glass.values[INSET],glass.values[INSET]);
+        paint.setAlpha(opacity);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(glass.values[STROKE]);
         paint.setShader(new LinearGradient(0,rect.top,rect.width(),rect.bottom,new int[]{0xD4EFFFFF,0x24BDCCFF,0x8697BAEF},new float[]{0,.55f,1},Shader.TileMode.CLAMP));canvas.drawRoundRect(rect,radius,radius,paint);paint.setShader(null);paint.setStyle(Paint.Style.FILL);
     }
     @Override public void setHotspot(float x,float y){touchX=Math.max(0,Math.min(1,x/Math.max(1,host.getWidth())));touchY=Math.max(0,Math.min(1,y/Math.max(1,host.getHeight())));invalidateSelf();}
@@ -57,13 +60,16 @@ final class LiquidGlassDrawable extends Drawable {
     @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
 
     private static final class Backdrop {
-        final RenderNode node=new RenderNode("FoldSpace shared glass backdrop");long frame=-1;
+        final RenderNode node=new RenderNode("FoldSpace shared glass backdrop");long recordedAt=-1;
         void record(View root){
-            long current=android.os.SystemClock.uptimeMillis()/50;
-            if(frame==current && node.hasDisplayList() && node.getWidth()==root.getWidth() && node.getHeight()==root.getHeight())return;
-            int width=root.getWidth(),height=root.getHeight();if(width<=0 || height<=0)throw new IllegalStateException("Backdrop not laid out");
+            long current=android.os.SystemClock.uptimeMillis();
+            int width=root.getWidth(),height=root.getHeight();
+            long sample=RenderNative.sample(false,width,height,node.getWidth(),node.getHeight(),current,
+                    node.hasDisplayList()?recordedAt:-1);
+            if(sample==0)return;
+            if(sample<0)throw new IllegalStateException("Backdrop not laid out");
             node.setPosition(0,0,width,height);Canvas recording=node.beginRecording(width,height);capturing=true;
-            try{drawScene(recording,root);frame=current;}finally{capturing=false;node.endRecording();}
+            try{drawScene(recording,root);recordedAt=current;}finally{capturing=false;node.endRecording();}
         }
         // Never re-enter root.draw(): doing so can poison cached child display lists or create a
         // RenderNode cycle. Record background layers explicitly, excluding interactive glass.
@@ -84,28 +90,28 @@ final class LiquidGlassDrawable extends Drawable {
         private final RuntimeShader shader;
         private final RenderNode node=new RenderNode("FoldSpace refractive glass control");
         private final int[] hostPosition=new int[2],rootPosition=new int[2];
-        private int lastWidth,lastHeight;private float lastRadius;private boolean lastPressed;
+        private int appliedRevision;
         Api33(View host){
             if(shaderCode==null)try(InputStream input=host.getResources().openRawResource(R.raw.liquidglass_effect);ByteArrayOutputStream output=new ByteArrayOutputStream()){
                 byte[] buffer=new byte[2048];int count;while((count=input.read(buffer))!=-1)output.write(buffer,0,count);shaderCode=new String(output.toByteArray(),StandardCharsets.UTF_8);
             }catch(IOException error){throw new IllegalStateException("Liquid glass shader unavailable",error);}
             shader=new RuntimeShader(shaderCode);
         }
-        void draw(Canvas canvas,RenderNode backdrop,View root,View host,RectF bounds,float radius,boolean pressed){
+        void draw(Canvas canvas,RenderNode backdrop,View root,View host,RectF bounds,RenderNative.Glass glass){
             int width=(int)bounds.width(),height=(int)bounds.height();if(width<=0 || height<=0)return;
             node.setPosition(0,0,width,height);host.getLocationInWindow(hostPosition);root.getLocationInWindow(rootPosition);
             Canvas content=node.beginRecording(width,height);
             try{content.translate(-(hostPosition[0]-rootPosition[0]+bounds.left),-(hostPosition[1]-rootPosition[1]+bounds.top));content.drawRenderNode(backdrop);}finally{node.endRecording();}
-            if(width!=lastWidth || height!=lastHeight || radius!=lastRadius || pressed!=lastPressed){
-                float density=host.getResources().getDisplayMetrics().density;
+            if(appliedRevision!=glass.revision){
+                float[] p=glass.values;float radius=p[RADIUS];
                 shader.setFloatUniform("size",width,height);shader.setFloatUniform("offset",0,0);shader.setFloatUniform("cornerRadii",radius,radius,radius,radius);
-                shader.setFloatUniform("refractionHeight",Math.min(height*.46f,12*density));shader.setFloatUniform("refractionAmount",-(pressed?10:7)*density);
-                shader.setFloatUniform("depthEffect",.22f);shader.setFloatUniform("chromaticAberration",.36f);
-                shader.setFloatUniform("contrast",.04f);shader.setFloatUniform("whitePoint",.07f);shader.setFloatUniform("chromaMultiplier",1.10f);
-                shader.setFloatUniform("tintColor",.30f,.44f,.66f);shader.setFloatUniform("tintAlpha",.28f);
-                RenderEffect blur=RenderEffect.createBlurEffect(5*density,5*density,Shader.TileMode.CLAMP);
+                shader.setFloatUniform("refractionHeight",p[REFRACTION_HEIGHT]);shader.setFloatUniform("refractionAmount",p[REFRACTION_AMOUNT]);
+                shader.setFloatUniform("depthEffect",p[DEPTH]);shader.setFloatUniform("chromaticAberration",p[ABERRATION]);
+                shader.setFloatUniform("contrast",p[CONTRAST]);shader.setFloatUniform("whitePoint",p[WHITE]);shader.setFloatUniform("chromaMultiplier",p[CHROMA]);
+                shader.setFloatUniform("tintColor",p[TINT_R],p[TINT_G],p[TINT_B]);shader.setFloatUniform("tintAlpha",p[TINT_ALPHA]);
+                RenderEffect blur=RenderEffect.createBlurEffect(p[BLUR],p[BLUR],Shader.TileMode.CLAMP);
                 node.setRenderEffect(RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(shader,"content"),blur));
-                lastWidth=width;lastHeight=height;lastRadius=radius;lastPressed=pressed;
+                appliedRevision=glass.revision;
             }
             int save=canvas.save();canvas.translate(bounds.left,bounds.top);canvas.drawRenderNode(node);canvas.restoreToCount(save);
         }

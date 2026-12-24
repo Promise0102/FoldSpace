@@ -50,7 +50,7 @@ public final class FoldMonitor implements SensorEventListener {
     public boolean hovering() { return policy.hovering(); }
     public boolean available() { return registered; }
     @Override public void onSensorChanged(SensorEvent event) {
-        if(event.values.length==0)return;angle=event.values[0];
+        if(!registered || event.values.length==0)return;angle=event.values[0];
         if(policy.accept(angle,android.os.SystemClock.elapsedRealtime()))Log.i("FoldSpaceSensor","posture="+policy.hovering()+" angle="+angle);
         schedule();listener.onFold(angle,policy.hovering(),registered);
     }

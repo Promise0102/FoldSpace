@@ -7,6 +7,7 @@ import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
+import static com.mkf.foldspace.WorkspacePolicy.*;
 
 /** Shared immersive surface with an uncluttered hero and four-app pages below the hinge. */
 public final class SpacePanel extends FrameLayout {
@@ -109,14 +110,23 @@ public final class SpacePanel extends FrameLayout {
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);arrange(w,h);}
     @Override protected void onAttachedToWindow(){super.onAttachedToWindow();post(()->ImmersiveMode.apply(this));}
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused){post(()->ImmersiveMode.apply(this));refreshSettings();}}
+    private static void place(View view, int[] bounds, int offset) {
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                bounds[offset + 2], bounds[offset + 3], Gravity.TOP | Gravity.LEFT);
+        params.leftMargin = bounds[offset];
+        params.topMargin = bounds[offset + 1];
+        view.setLayoutParams(params);
+    }
     private void arrange(int w,int h){
-        if(w<=0 || h<=0)return;int margin=dp(w/getResources().getDisplayMetrics().density>700?32:22),split=h/2;
-        FrameLayout.LayoutParams upper=(FrameLayout.LayoutParams)top.getLayoutParams();upper.width=host==null?w-2*margin:w;upper.height=host==null?Math.max(dp(110),split-insetTop-dp(8)):split;upper.leftMargin=host==null?margin:0;upper.topMargin=host==null?insetTop+dp(8):0;top.setLayoutParams(upper);
-        FrameLayout.LayoutParams lower=new FrameLayout.LayoutParams(w-2*margin,Math.max(dp(120),h-split-insetBottom-dp(24)));lower.leftMargin=margin;lower.topMargin=split+dp(10);bottom.setLayoutParams(lower);
-        FrameLayout.LayoutParams controls=new FrameLayout.LayoutParams(lower.width,lower.height);controls.leftMargin=lower.leftMargin;controls.topMargin=lower.topMargin;playerControls.setLayoutParams(controls);
-        FrameLayout.LayoutParams settings=new FrameLayout.LayoutParams(lower.width,lower.height);settings.leftMargin=lower.leftMargin;settings.topMargin=lower.topMargin;settingsLayer.setLayoutParams(settings);
-        FrameLayout.LayoutParams gameGeometry=new FrameLayout.LayoutParams(w,h-split);gameGeometry.topMargin=split;lowerApp.setLayoutParams(gameGeometry);
-        int sideHeight=sidebarExpanded?Math.max(dp(120),h-split-insetBottom-dp(24)):dp(88);FrameLayout.LayoutParams toolbarGeometry=new FrameLayout.LayoutParams(dp(sidebarExpanded?76:24),sideHeight);toolbarGeometry.gravity=Gravity.TOP|Gravity.RIGHT;toolbarGeometry.topMargin=sidebarExpanded?split+dp(12):split+Math.max(0,(h-split-sideHeight-insetBottom)/2);toolbarGeometry.rightMargin=0;pairToolbar.setLayoutParams(toolbarGeometry);
+        if(w<=0 || h<=0)return;
+        int[] bounds = WorkspaceNative.layout(w, h, getResources().getDisplayMetrics().density,
+                insetTop, insetBottom, host != null, sidebarExpanded);
+        place(top, bounds, 0);
+        place(bottom, bounds, 4);
+        place(playerControls, bounds, 4);
+        place(settingsLayer, bounds, 4);
+        place(lowerApp, bounds, 8);
+        place(pairToolbar, bounds, 12);
         if(lastWidth!=w || lastHeight!=h){lastWidth=w;lastHeight=h;post(()->{if(!disposed){refreshCards();refreshGrid();}});}
     }
     private void refreshCards(){
@@ -129,8 +139,10 @@ public final class SpacePanel extends FrameLayout {
     }
     private void refreshGrid(){
         if(disposed || gridPager.getWidth()<=0 || gridPager.getHeight()<=0)return;
-        int width=gridPager.getWidth(),height=gridPager.getHeight(),page=Math.round(gridPager.getScrollX()/(float)width);gridPages.removeAllViews();
-        int pageCount=Math.max(1,(apps.size()+3)/4);
+        int width=gridPager.getWidth(),height=gridPager.getHeight();
+        int pageCount=WorkspaceNative.pages(apps.size());
+        int target=WorkspaceNative.visiblePage(gridPager.getScrollX(),width,pageCount);
+        gridPages.removeAllViews();
         for(int p=0;p<pageCount;p++){
             GridLayout grid=new GridLayout(getContext());grid.setColumnCount(2);grid.setRowCount(2);grid.setAlignmentMode(GridLayout.ALIGN_BOUNDS);
             gridPages.addView(grid,new LinearLayout.LayoutParams(width,height));
@@ -141,7 +153,7 @@ public final class SpacePanel extends FrameLayout {
                 cell.leftMargin=slot%2==0?0:dp(6);cell.rightMargin=slot%2==0?dp(6):0;cell.topMargin=slot<2?0:dp(6);cell.bottomMargin=slot<2?dp(6):0;grid.addView(tile,cell);
             }
         }
-        final int target=Math.min(page,pageCount-1);gridPager.post(()->{if(!disposed){gridPager.scrollTo(target*gridPager.getWidth(),0);updatePageMarker();}});updatePageMarker();
+        gridPager.post(()->{if(!disposed){gridPager.scrollTo(target*gridPager.getWidth(),0);updatePageMarker();}});updatePageMarker();
     }
     private View appTile(AppCatalog.App app){
         LinearLayout tile=new GlassLayout(getContext());tile.setOrientation(LinearLayout.VERTICAL);tile.setGravity(Gravity.CENTER);tile.setPadding(dp(12),dp(10),dp(12),dp(10));tile.setClickable(true);tile.setFocusable(true);
@@ -149,9 +161,16 @@ public final class SpacePanel extends FrameLayout {
         TextView label=text(app.label,14,white);label.setMaxLines(1);label.setEllipsize(TextUtils.TruncateAt.END);label.setGravity(Gravity.CENTER);LinearLayout.LayoutParams labelParams=new LinearLayout.LayoutParams(-1,-2);labelParams.topMargin=dp(10);tile.addView(label,labelParams);
         tile.setContentDescription("打开"+app.label);tile.setOnClickListener(v->open(app));return tile;
     }
-    private void updatePageMarker(){if(pageMarker==null || gridPager==null)return;int count=Math.max(1,(apps.size()+3)/4),page=Math.min(count,Math.max(1,Math.round(gridPager.getScrollX()/(float)Math.max(1,gridPager.getWidth()))+1));pageMarker.setText(count>1?page+" / "+count:"");pageMarker.setContentDescription(count>1?"第"+page+"页，共"+count+"页":null);}
+    private void updatePageMarker(){
+        if(pageMarker==null || gridPager==null)return;
+        int count=WorkspaceNative.pages(apps.size());
+        int page=1+WorkspaceNative.visiblePage(gridPager.getScrollX(),gridPager.getWidth(),count);
+        pageMarker.setText(count>1?page+" / "+count:"");
+        pageMarker.setContentDescription(count>1?"第"+page+"页，共"+count+"页":null);
+    }
     private void filterApps(){
-        apps.clear();for(AppCatalog.App app:allApps)if(category.equals(app.category))apps.add(app);
+        apps.clear();
+        for(int index:WorkspaceNative.directory(AppCatalog.kinds(allApps),kind(category)))apps.add(allApps.get(index));
         videoTab.setAlpha(category.equals("视频")?1:.55f);gameTab.setAlpha(category.equals("游戏")?1:.55f);
     }
     private void showCatalog(String type){
@@ -159,37 +178,40 @@ public final class SpacePanel extends FrameLayout {
         bottom.setBackground((host!=null || gameHost!=null)?SpaceStyle.glass(getContext(),24,0xFA273B60):null);
         bottom.setVisibility(VISIBLE);playerControls.setVisibility(GONE);pairToolbar.setVisibility(GONE);refreshGrid();
     }
-    private AppCatalog.App preferred(String type,boolean requireSaved){
-        String saved=AppCatalog.prefs(getContext()).getString("paired."+type,"");
-        for(AppCatalog.App app:allApps)if(app.category.equals(type) && app.packageName.equals(saved))return app;
-        if(requireSaved)return null;
-        ArrayList<AppCatalog.App> candidates=new ArrayList<>();for(AppCatalog.App app:allApps)if(type.equals(app.category))candidates.add(app);
-        List<AppCatalog.App> sorted=AppCatalog.featured(getContext(),candidates);return sorted.isEmpty()?null:sorted.get(0);
-    }
-    private void open(AppCatalog.App app){
-        if(disposed)return;
-        // Only an explicit pair action may retain a second app. Saved preferences never launch it.
-        if("游戏".equals(app.category)){
-            if(!pairMode)closeUpper();
-            openGame(app);
-        }else{
-            if(!pairMode)closeGame();
-            openUpper(app);
+    private void open(AppCatalog.App app){applyEvent(PICK,app);}
+    public void openAutomatically(AppCatalog.App app){applyEvent(AUTOMATIC,app);}
+    private void chooseGameForPair(){applyEvent(CHOOSE_GAME,null);}
+    private void startPair(){applyEvent(START_PAIR,null);}
+    private void singleVideo(){applyEvent(SINGLE_VIDEO,null);}
+    private boolean hasVideo(){return host!=null && VIDEO.equals(host.app().category);}
+
+    /** Execute the Rust plan. Only an explicit pair request reads the saved app choices. */
+    private void applyEvent(int event, AppCatalog.App selected) {
+        if (disposed) return;
+        AppCatalog.App video = null, game = null;
+        if (event == START_PAIR) {
+            video = AppCatalog.preferred(getContext(), allApps, VIDEO);
+            game = AppCatalog.preferred(getContext(), allApps, GAME);
         }
-        showRuntime();
-    }
-    public void openAutomatically(AppCatalog.App app){
-        if(disposed)return;pairMode=false;open(app);
-    }
-    private void chooseGameForPair(){
-        if(disposed)return;pairMode=true;showCatalog("游戏");
-    }
-    private void startPair(){
-        if(disposed)return;pairMode=true;
-        AppCatalog.App video=host==null || !"视频".equals(host.app().category)?preferred("视频",false):host.app();AppCatalog.App game=gameHost==null?preferred("游戏",false):gameHost.app();
-        if(video!=null)openUpper(video);
-        if(game!=null)openGame(game);
-        if(video==null || game==null){showCatalog(video==null?"视频":"游戏");Toast.makeText(getContext(),"请选择"+(video==null?"上半区视频":"下半区游戏")+"应用",Toast.LENGTH_SHORT).show();}else showRuntime();
+        Plan plan = new Plan(event, pairMode, selected == null ? OTHER_KIND : kind(selected.category),
+                hasVideo(), gameHost != null, video != null, game != null);
+        pairMode = plan.paired;
+        if (plan.upper == CLOSE) closeUpper();
+        if (plan.lower == CLOSE) closeGame();
+        if (plan.upper == OPEN_SELECTED) openUpper(selected);
+        if (plan.upper == OPEN_PREFERRED) openUpper(video);
+        if (plan.upper == REUSE) openUpper(host.app());
+        if (plan.lower == OPEN_SELECTED) openGame(selected);
+        if (plan.lower == OPEN_PREFERRED) openGame(game);
+        if (plan.lower == REUSE) openGame(gameHost.app());
+        if (plan.screen == RUNTIME) {
+            showRuntime();
+        } else {
+            boolean needVideo = plan.screen == VIDEO_DIRECTORY;
+            showCatalog(needVideo ? VIDEO : GAME);
+            if (event == START_PAIR) Toast.makeText(getContext(),
+                    needVideo ? "请选择上半区视频应用" : "请选择下半区游戏应用", Toast.LENGTH_SHORT).show();
+        }
     }
     private void launched(AppCatalog.App app){
         if(disposed)return;actions.launch(app);
@@ -209,8 +231,9 @@ public final class SpacePanel extends FrameLayout {
     }
     private void showRuntime(){
         hideSettings();bottom.setVisibility(GONE);playerControls.removeAllViews();
-        if(gameHost!=null){playerControls.setVisibility(GONE);pairToolbar.setVisibility(VISIBLE);toolbar(false);}
-        else if(host!=null && "视频".equals(host.app().category)){
+        int screen=WorkspaceNative.runtime(hasVideo(),gameHost!=null);
+        if(screen==TOOLBAR){playerControls.setVisibility(GONE);pairToolbar.setVisibility(VISIBLE);toolbar(false);}
+        else if(screen==PAD){
             pairToolbar.setVisibility(GONE);playerControls.setVisibility(VISIBLE);
             playerControls.addView(host.controls(()->showCatalog("视频"),this::showSettings,this::chooseGameForPair,rotationButton()),new FrameLayout.LayoutParams(-1,-1));
         }else{playerControls.setVisibility(GONE);showCatalog("视频");}
@@ -241,15 +264,13 @@ public final class SpacePanel extends FrameLayout {
     private void closeGame(){
         lowerApp.animate().cancel();if(gameHost!=null){lowerApp.removeView(gameHost);gameHost.dispose();gameHost=null;}
     }
-    private void singleVideo(){pairMode=false;closeGame();showRuntime();}
     private boolean switchUpperApp(int direction){
         if(disposed || switchingUpper || host==null)return false;
-        ArrayList<AppCatalog.App> candidates=new ArrayList<>();
-        for(AppCatalog.App app:allApps)if("视频".equals(app.category))candidates.add(app);
-        int current=-1;for(int i=0;i<candidates.size();i++)if(candidates.get(i).packageName.equals(host.app().packageName))current=i;
-        if(current<0){candidates.add(0,host.app());current=0;}
-        if(candidates.size()<2){Toast.makeText(getContext(),"暂无其他视频应用可切换",Toast.LENGTH_SHORT).show();return false;}
-        AppCatalog.App next=candidates.get((current+direction+candidates.size())%candidates.size());AppHostView previous=host;
+        int current=-1;
+        for(int i=0;i<allApps.size();i++)if(allApps.get(i).packageName.equals(host.app().packageName)){current=i;break;}
+        int index=WorkspaceNative.nextVideo(AppCatalog.kinds(allApps),current,direction);
+        if(index<0){Toast.makeText(getContext(),"暂无其他视频应用可切换",Toast.LENGTH_SHORT).show();return false;}
+        AppCatalog.App next=allApps.get(index);AppHostView previous=host;
         switchingUpper=true;previous.animate().cancel();previous.animate().translationX(-direction*getWidth()*.22f).alpha(0).setDuration(130).withEndAction(()->{
             if(disposed || host!=previous){switchingUpper=false;return;}
             switchDirection=direction;openUpper(next);showRuntime();
@@ -270,11 +291,12 @@ public final class SpacePanel extends FrameLayout {
         private int stride(){if(cards==null || cards.getChildCount()==0)return Math.max(1,getWidth());View card=cards.getChildAt(0);return Math.max(1,card.getWidth()+dp(12));}
         @Override public boolean dispatchTouchEvent(MotionEvent event){
             int action=event.getActionMasked();
-            if(action==MotionEvent.ACTION_DOWN){startX=event.getRawX();startY=event.getRawY();startPage=Math.round(getScrollX()/(float)stride());}
+            if(action==MotionEvent.ACTION_DOWN){startX=event.getRawX();startY=event.getRawY();startPage=WorkspaceNative.visiblePage(getScrollX(),stride(),cards.getChildCount());}
             boolean handled=super.dispatchTouchEvent(event);
-            if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL){float dx=startX-event.getRawX(),dy=startY-event.getRawY();int page=startPage;
-                if(action==MotionEvent.ACTION_UP && Math.abs(dx)>dp(24) && Math.abs(dx)>Math.abs(dy)*1.35f)page+=dx>0?1:-1;
-                int target=Math.max(0,Math.min(Math.max(0,cards.getChildCount()-1),page));smoothScrollTo(target*stride(),0);
+            if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL){
+                int target=WorkspaceNative.heroPage(startPage,cards.getChildCount(),startX-event.getRawX(),
+                        startY-event.getRawY(),dp(24),action==MotionEvent.ACTION_UP);
+                smoothScrollTo(target*stride(),0);
             }
             return handled;
         }
@@ -284,10 +306,15 @@ public final class SpacePanel extends FrameLayout {
         private float downX;private int downPage;
         GridPager(Context c){super(c);setOverScrollMode(OVER_SCROLL_NEVER);setContentDescription("视频和游戏应用四宫格，左右滑动翻页");}
         @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);if(w!=oldw || h!=oldh)post(()->refreshGrid());}
-        @Override public boolean onInterceptTouchEvent(MotionEvent event){if(event.getActionMasked()==MotionEvent.ACTION_DOWN){downX=event.getX();downPage=Math.round(getScrollX()/(float)Math.max(1,getWidth()));}return super.onInterceptTouchEvent(event);}
+        @Override public boolean onInterceptTouchEvent(MotionEvent event){if(event.getActionMasked()==MotionEvent.ACTION_DOWN){downX=event.getX();downPage=WorkspaceNative.visiblePage(getScrollX(),getWidth(),WorkspaceNative.pages(apps.size()));}return super.onInterceptTouchEvent(event);}
         @Override public boolean onTouchEvent(MotionEvent event){
             boolean handled=super.onTouchEvent(event);int action=event.getActionMasked();
-            if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL){int page=Math.round(getScrollX()/(float)Math.max(1,getWidth()));float drag=downX-event.getX();if(action==MotionEvent.ACTION_UP && Math.abs(drag)>getWidth()*.18f)page=downPage+(drag>0?1:-1);int target=Math.max(0,Math.min(Math.max(1,(apps.size()+3)/4)-1,page));smoothScrollTo(target*getWidth(),0);}return handled;
+            if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL){
+                int target=WorkspaceNative.gridPage(downPage,apps.size(),getWidth(),getScrollX(),
+                        downX-event.getX(),action==MotionEvent.ACTION_UP);
+                smoothScrollTo(target*getWidth(),0);
+            }
+            return handled;
         }
         @Override public void fling(int velocityX){} // release snaps to one four-app page
         @Override protected void onScrollChanged(int x,int y,int oldx,int oldy){super.onScrollChanged(x,y,oldx,oldy);updatePageMarker();}

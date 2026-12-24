@@ -32,10 +32,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();visible=true;HoverService.suppressCurrent();monitor.start();panel.refreshRecents();panel.post(()->ImmersiveMode.apply(getWindow()));
-        if(AppCatalog.prefs(this).getBoolean("auto",false) && Settings.canDrawOverlays(this) && monitor.available()){
-            try{startForegroundService(new Intent(this,HoverService.class));}catch(RuntimeException e){android.util.Log.w("FoldSpace","Resume monitor unavailable",e);}
-        }
-        if(awaitingOverlay){awaitingOverlay=false;if(Settings.canDrawOverlays(this)) enableAuto();else Toast.makeText(this,"悬浮窗未开启，暂时只能手动打开",Toast.LENGTH_LONG).show();}
+        updateMonitor(false);
         panel.refreshSettings();
     }
     @Override protected void onPause(){visible=false;monitor.stop();panel.suspendRotation();super.onPause();}
@@ -63,12 +60,29 @@ public final class MainActivity extends Activity {
             }
         }catch(RuntimeException e){Toast.makeText(this,"请启动 Shizuku 后重试",Toast.LENGTH_LONG).show();}
     }
-    private void requestAuto(){
-        if(!monitor.available()){Toast.makeText(this,"没有可用的铰链角度传感器",Toast.LENGTH_LONG).show();return;}
-        if(!Settings.canDrawOverlays(this)){
-            awaitingOverlay=true;
-            openOverlayPermission();
-        }else enableAuto();
+    private void requestAuto(){ updateMonitor(true); }
+    private void updateMonitor(boolean request) {
+        int action = ClientNative.autoMonitor(request, awaitingOverlay,
+                AppCatalog.prefs(this).getBoolean("auto",false), monitor.available(), Settings.canDrawOverlays(this));
+        awaitingOverlay = action == ClientNative.ASK_OVERLAY;
+        switch (action) {
+            case ClientNative.RESUME:
+                try { startForegroundService(new Intent(this,HoverService.class)); }
+                catch (RuntimeException e) { android.util.Log.w("FoldSpace","Resume monitor unavailable",e); }
+                break;
+            case ClientNative.ENABLE:
+                enableAuto();
+                break;
+            case ClientNative.ASK_OVERLAY:
+                openOverlayPermission();
+                break;
+            case ClientNative.OVERLAY_DENIED:
+                Toast.makeText(this,"悬浮窗未开启，暂时只能手动打开",Toast.LENGTH_LONG).show();
+                break;
+            case ClientNative.NO_SENSOR:
+                Toast.makeText(this,"没有可用的铰链角度传感器",Toast.LENGTH_LONG).show();
+                break;
+        }
     }
     private void enableAuto(){
         try {

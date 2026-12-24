@@ -12,9 +12,7 @@ final class BackgroundReturn {
         void delete(Object root)throws Exception;
     }
     static boolean restore(Bridge bridge)throws Exception{
-        Object root=null;
-        try{root=bridge.createRoot();if(root==null)throw new IllegalStateException("No background return root");bridge.lowerRoot(root);bridge.moveIntoRoot(root);bridge.detachAtBottom();return bridge.commitAndConfirm();}
-        finally{if(root!=null && bridge.empty(root))bridge.delete(root);}
+        return HostNative.restoreBackground(bridge);
     }
     private BackgroundReturn(){}
 }

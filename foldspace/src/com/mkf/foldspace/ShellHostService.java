@@ -46,7 +46,9 @@ public final class ShellHostService extends Binder {
         if(thread==null) thread=threadClass.getMethod("systemMain").invoke(null);
         Context system=(Context)threadClass.getMethod("getSystemContext").invoke(thread);
         shellContext=system.createPackageContext("com.android.shell",Context.CONTEXT_IGNORE_SECURITY);
-        ownerUid=shellContext.getPackageManager().getApplicationInfo("com.mkf.foldspace",0).uid;
+        android.content.pm.ApplicationInfo app=shellContext.getPackageManager().getApplicationInfo("com.mkf.foldspace",0);
+        ownerUid=app.uid;
+        NativeLoader.loadFromInstalledApp(app.nativeLibraryDir);
         backgroundReturn=new BackgroundTaskRestorer(shellContext);workerThread.start();automationEvents.start();worker=new Handler(workerThread.getLooper());worker.post(LegacyRotationRecovery::restore);
     }
     public ShellHostService(Context ignored) throws Exception { this(); }
@@ -62,13 +64,21 @@ public final class ShellHostService extends Binder {
                 Surface surface=Surface.CREATOR.createFromParcel(data);int w=data.readInt(),h=data.readInt(),dpi=data.readInt(),slot=data.readInt();IBinder owner=data.readStrongBinder();
                 int id;
                 try{id=run(()->{
-                    SessionRegistry.check(slot);int width=checked(w,160,4096),height=checked(h,120,4096),density=checked(dpi,120,640);
+                    checkDisplay(w,h,dpi);
                     if(owner==null || !owner.isBinderAlive())throw new IllegalArgumentException("Live display owner required");
                     Session previous=sessions.at(slot);if(previous!=null){active=previous;release();}
-                    Session next=new Session();next.width=width;next.height=height;next.owner=owner;
-                    next.display=shellContext.getSystemService(DisplayManager.class).createVirtualDisplay("FoldSpace "+(slot==0?"video":"game"),width,height,density,surface,trustedFlags,null,worker);
+                    Session next=new Session();next.width=w;next.height=h;next.owner=owner;
+                    next.display=shellContext.getSystemService(DisplayManager.class).createVirtualDisplay("FoldSpace "+(slot==0?"video":"game"),w,h,dpi,surface,trustedFlags,null,worker);
                     if(next.display==null)throw new IllegalStateException("Display creation returned null");
-                    int displayId=next.display.getDisplay().getDisplayId();active=next;sessions.put(slot,displayId,next);
+                    int displayId;
+                    try {
+                        displayId=next.display.getDisplay().getDisplayId();
+                        sessions.put(slot,displayId,next);
+                    } catch(RuntimeException error) {
+                        next.display.release();
+                        throw error;
+                    }
+                    active=next;
                     next.death=()->worker.post(()->{if(sessions.get(displayId)==next){active=next;release();}});
                     try{owner.linkToDeath(next.death,0);configureDisplay(displayId);return displayId;}
                     catch(Exception error){release();throw error;}
@@ -80,7 +90,7 @@ public final class ShellHostService extends Binder {
             }else if(code==HostProtocol.TOUCH){
                 MotionEvent event=MotionEvent.CREATOR.createFromParcel(data);
                 boolean ok;try{ok=runHost(session,()->input(event));}finally{event.recycle();}reply.writeNoException();reply.writeInt(ok?1:0);
-            }else if(code==HostProtocol.RESIZE){int w=data.readInt(),h=data.readInt(),dpi=data.readInt();runHost(session,()->{active.width=checked(w,160,4096);active.height=checked(h,120,4096);active.display.resize(active.width,active.height,checked(dpi,120,640));return null;});reply.writeNoException();
+            }else if(code==HostProtocol.RESIZE){int w=data.readInt(),h=data.readInt(),dpi=data.readInt();runHost(session,()->{checkDisplay(w,h,dpi);active.display.resize(w,h,dpi);active.width=w;active.height=h;return null;});reply.writeNoException();
             }else if(code==HostProtocol.RELEASE){String result=run(()->{Session ended=sessions.get(session);if(ended==null)return "session already ended";active=ended;release();return ended.transfer+"; "+ended.continuity;});reply.writeNoException();reply.writeString(result);
             }else if(code==HostProtocol.STATUS){String state=runHost(session,()->status().toString());reply.writeNoException();reply.writeString(state);
             }else if(code==HostProtocol.SEEK){float fraction=data.readFloat();float[] line=data.createFloatArray();boolean ok=runHost(session,()->seek(fraction,line));reply.writeNoException();reply.writeInt(ok?1:0);
@@ -90,7 +100,9 @@ public final class ShellHostService extends Binder {
     }
     private <T>T run(Callable<T> task)throws Exception{FutureTask<T> future=new FutureTask<>(task);worker.post(future);return future.get(12,TimeUnit.SECONDS);}
     private <T>T runHost(int session,Callable<T> task)throws Exception{return run(()->{active=sessions.get(session);if(active==null || active.display==null)throw new IllegalStateException("This display session has ended");return task.call();});}
-    private static int checked(int value,int min,int max){if(value<min || value>max)throw new IllegalArgumentException("Display geometry outside supported bounds");return value;}
+    private static void checkDisplay(int w,int h,int dpi){
+        if(!HostNative.validDisplay(w,h,dpi))throw new IllegalArgumentException("Display geometry outside supported bounds");
+    }
     private void configureDisplay(int id){
         // Changes apply only to our temporary display, never to the phone's physical display.
         for(String[] command:new String[][]{{"/system/bin/wm","set-ignore-orientation-request","-d",String.valueOf(id),"true"},{"/system/bin/wm","user-rotation","-d",String.valueOf(id),"lock","0"}}){
@@ -105,10 +117,11 @@ public final class ShellHostService extends Binder {
         for(android.app.ActivityManager.RunningTaskInfo task:tasks()){
             if(displayOf(task)!=Display.DEFAULT_DISPLAY || task.topActivity==null)continue;
             String pkg=task.topActivity.getPackageName();
-            if(pkg.equals("com.mkf.foldspace") || pkg.equals("com.android.systemui"))return new JSONObject();
             Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);android.content.pm.ResolveInfo launcher=shellContext.getPackageManager().resolveActivity(home,0);
-            if(launcher!=null && pkg.equals(launcher.activityInfo.packageName))return new JSONObject();
-            try{int type=(Integer)task.getClass().getMethod("getActivityType").invoke(task);if(type==2 || type==3)return new JSONObject();}catch(ReflectiveOperationException ignored){}
+            String homePackage=launcher==null || launcher.activityInfo==null?"":launcher.activityInfo.packageName;
+            int type=0;
+            try{type=(Integer)task.getClass().getMethod("getActivityType").invoke(task);}catch(ReflectiveOperationException ignored){}
+            if(!HostNative.adoptable(pkg,homePackage,type))return new JSONObject();
             Intent launch=shellContext.getPackageManager().getLaunchIntentForPackage(pkg);if(launch==null || launch.getComponent()==null)return new JSONObject();
             JSONObject result=new JSONObject();result.put("component",launch.getComponent().flattenToString());result.put("taskId",task.taskId);result.put("displayId",displayOf(task));result.put("package",pkg);return result;
         }
@@ -126,7 +139,6 @@ public final class ShellHostService extends Binder {
     private String launch(Intent launch,int existingTaskId,int sourceDisplay)throws Exception{
         if(active.display==null)throw new IllegalStateException("Create display first");
         ComponentName component=launch.getComponent();if(component==null)throw new IllegalArgumentException("Explicit launcher required");
-        Intent check=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(component);
         boolean launcher=false;
         for(android.content.pm.ResolveInfo info:shellContext.getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)){
             if(info.activityInfo.exported && component.getPackageName().equals(info.activityInfo.packageName) && component.getClassName().equals(info.activityInfo.name)){launcher=true;break;}
@@ -134,19 +146,24 @@ public final class ShellHostService extends Binder {
         if(!launcher)throw new IllegalArgumentException("Not an installed launcher activity");
         for(Session other:sessions.values())if(other!=active && component.getPackageName().equals(other.targetPackage))throw new IllegalStateException("该应用已在另一个分区运行，请选择其他应用");
         active.targetPackage=component.getPackageName();clearSeek();active.nextTreeQuery=0;
-        android.app.ActivityManager.RunningTaskInfo current=existingTaskId>=0?task(existingTaskId):null;
-        if(existingTaskId<0)for(android.app.ActivityManager.RunningTaskInfo candidate:tasks()){
-            if(displayOf(candidate)==Display.DEFAULT_DISPLAY && candidate.topActivity!=null && active.targetPackage.equals(candidate.topActivity.getPackageName())){current=candidate;break;}
+        List<android.app.ActivityManager.RunningTaskInfo> snapshot=tasks();
+        int[] candidates=new int[snapshot.size()*2];
+        int used=0;
+        for(android.app.ActivityManager.RunningTaskInfo candidate:snapshot){
+            if(candidate.topActivity==null || !active.targetPackage.equals(candidate.topActivity.getPackageName()))continue;
+            candidates[used++]=candidate.taskId;
+            candidates[used++]=displayOf(candidate);
         }
-        if(current!=null && displayOf(current)==Display.DEFAULT_DISPLAY && current.topActivity!=null && active.targetPackage.equals(current.topActivity.getPackageName())){
-            PlaybackCheckpoint checkpoint=capturePlayback(Display.DEFAULT_DISPLAY,current.taskId);
-            if(moveTask(current.taskId,active.display.getDisplay().getDisplayId())){
-                active.restoreTaskId=current.taskId;active.restoreDisplayId=Display.DEFAULT_DISPLAY;active.transfer="adopted task="+current.taskId;
+        int current=HostNative.launchTarget(existingTaskId,sourceDisplay,Arrays.copyOf(candidates,used));
+        if(current>=0){
+            PlaybackCheckpoint checkpoint=capturePlayback(Display.DEFAULT_DISPLAY,current);
+            if(moveTask(current,active.display.getDisplay().getDisplayId())){
+                active.restoreTaskId=current;active.restoreDisplayId=Display.DEFAULT_DISPLAY;active.transfer="adopted task="+current;
                 restorePlayback(checkpoint,active.display.getDisplay().getDisplayId());return active.transfer;
             }
             throw new IllegalStateException("无法移动现有应用任务，已保留原页面，请退出后重试");
         }
-        if(existingTaskId>=0)throw new IllegalStateException("原应用任务已变化，已取消承接以避免重新打开视频");
+        if(current!=HostNative.START)throw new IllegalStateException("原应用任务已变化，已取消承接以避免重新打开视频");
         // Argument array: user-supplied labels/URLs are never interpreted by a shell.
         java.lang.Process process=new ProcessBuilder("/system/bin/am","start","--display",String.valueOf(active.display.getDisplay().getDisplayId()),"--windowingMode","1","-a",Intent.ACTION_MAIN,"-c",Intent.CATEGORY_LAUNCHER,"-n",component.flattenToString(),"-f","0x10000000").redirectErrorStream(true).start();
         if(!process.waitFor(5,TimeUnit.SECONDS)){process.destroy();throw new IllegalStateException("应用启动超时，请在目录中重试");}
@@ -198,7 +215,7 @@ public final class ShellHostService extends Binder {
                 if(++inspected>700){node.recycle();while(!queue.isEmpty())queue.removeFirst().recycle();break;}
                 CharSequence pkg=node.getPackageName();String cls=String.valueOf(node.getClassName());Rect bounds=new Rect();node.getBoundsInScreen(bounds);
                 AccessibilityNodeInfo.RangeInfo range=node.getRangeInfo();
-                if(active.targetPackage.contentEquals(pkg==null?"":pkg) && node.isVisibleToUser() && (cls.contains("SeekBar") || range!=null) && bounds.width()>queryWidth*.25f && bounds.height()<queryHeight*.28f && bounds.centerY()>queryHeight*.3f){
+                if(active.targetPackage.contentEquals(pkg==null?"":pkg) && node.isVisibleToUser() && (cls.contains("SeekBar") || range!=null) && HostNative.seekCandidate(bounds.width(),bounds.height(),bounds.centerY(),queryWidth,queryHeight)){
                     if(active.seekNode!=null)active.seekNode.recycle();active.seekNode=AccessibilityNodeInfo.obtain(node);active.seekBounds=new Rect(bounds);
                 }
                 for(int i=0;i<node.getChildCount();i++){AccessibilityNodeInfo child=node.getChild(i);if(child!=null)queue.add(child);}node.recycle();
@@ -254,14 +271,20 @@ public final class ShellHostService extends Binder {
                 if(current==null || displayOf(current)!=destination || current.topActivity==null || !active.targetPackage.equals(current.topActivity.getPackageName())){active.continuity="task changed";return;}
                 if(saved.duration>0){MediaController c=controller();if(c==null)continue;MediaMetadata m=c.getMetadata();PlaybackState s=c.getPlaybackState();
                     if(m==null || s==null || (s.getActions()&PlaybackState.ACTION_SEEK_TO)==0)continue;
-                    if(saved.duration!=m.getLong(MediaMetadata.METADATA_KEY_DURATION) || !saved.mediaId.equals(String.valueOf(m.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)))){active.continuity="media changed";return;}
-                    if(s.getPosition()+1200<saved.position){c.getTransportControls().seekTo(saved.position);active.continuity="media position restored";return;}
-                    if(SystemClock.uptimeMillis()-started<1000)continue;active.continuity="media position retained";return;
+                    int action=HostNative.mediaAction(saved.duration,m.getLong(MediaMetadata.METADATA_KEY_DURATION),
+                        saved.mediaId.equals(String.valueOf(m.getString(MediaMetadata.METADATA_KEY_MEDIA_ID))),
+                        saved.position,s.getPosition(),SystemClock.uptimeMillis()-started);
+                    if(action==HostNative.CHANGED){active.continuity="media changed";return;}
+                    if(action==HostNative.RESTORE){c.getTransportControls().seekTo(saved.position);active.continuity="media position restored";return;}
+                    if(action==HostNative.RETRY)continue;
+                    active.continuity="media position retained";return;
                 }
                 querySeek(destination);if(active.seekNode==null)continue;AccessibilityNodeInfo.RangeInfo range=active.seekNode.getRangeInfo();
                 if(range==null || range.getMax()!=saved.max || range.getMin()!=saved.min)continue;
                 float after=(range.getCurrent()-range.getMin())/(range.getMax()-range.getMin());
-                if(!PlaybackContinuity.needsRestore(saved.fraction,after)){if(SystemClock.uptimeMillis()-started<1000)continue;active.continuity=(attempts>0?"native position restored":"native position retained")+" before="+saved.fraction+" after="+after;return;}
+                int progressAction=HostNative.nativeAction(saved.fraction,after,SystemClock.uptimeMillis()-started);
+                if(progressAction==HostNative.RETRY)continue;
+                if(progressAction!=HostNative.RESTORE){active.continuity=(attempts>0?"native position restored":"native position retained")+" before="+saved.fraction+" after="+after;return;}
                 Bundle args=new Bundle();args.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,saved.min+saved.fraction*(saved.max-saved.min));
                 boolean supported=attempts++==0 && active.seekNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),args);
                 if(!supported && active.seekBounds!=null){

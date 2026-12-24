@@ -14,6 +14,10 @@
 !/scripts/Test-FoldSpaceControls.ps1
 !/scripts/Sign-Apk.ps1
 !/scripts/Resolve-AndroidTools.ps1
+!/scripts/Build-Rust.ps1
+!/scripts/Test-RustApk.ps1
+
+/foldspace/rust/target/
 
 /foldspace/libs/*.aar
 **/build/

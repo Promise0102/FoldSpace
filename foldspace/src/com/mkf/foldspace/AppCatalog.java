@@ -81,18 +81,34 @@ public final class AppCatalog {
         boolean game=info.category==android.content.pm.ApplicationInfo.CATEGORY_GAME || (info.flags&android.content.pm.ApplicationInfo.FLAG_IS_GAME)!=0;
         return WorkspacePolicy.category(pkg,label,info.category==android.content.pm.ApplicationInfo.CATEGORY_VIDEO,game);
     }
-    public static long lastUsed(Context c, App app) { return prefs(c).getLong("recent." + app.packageName, 0); }
     public static void record(Context c, App app) { prefs(c).edit().putLong("recent." + app.packageName, System.currentTimeMillis()).putString("paired."+app.category,app.packageName).apply(); }
-    public static List<App> featured(Context c, List<App> apps) {
-        List<App> sorted = new ArrayList<>(apps);
-        Collections.sort(sorted, (a,b) -> Long.compare(score(c,b), score(c,a)));
-        return new ArrayList<>(sorted.subList(0, Math.min(4, sorted.size())));
+    static int[] kinds(List<App> apps) {
+        int[] kinds = new int[apps.size()];
+        for (int i = 0; i < kinds.length; i++) kinds[i] = WorkspacePolicy.kind(apps.get(i).category);
+        return kinds;
     }
-    private static long score(Context c, App a) {
-        long recent = lastUsed(c,a); if (recent != 0) return recent;
-        if (a.packageName.equals("com.ss.android.ugc.aweme")) return 900;
-        if (a.packageName.contains("bilibili")) return 800;
-        if (a.category.equals("音乐")) return 700;
-        return 0;
+
+    // Keep the package array in Chinese collation order. Rust uses it as the stable tie-breaker.
+    private static int[] ranked(Context c, List<App> apps, int kind, String saved) {
+        SharedPreferences prefs = prefs(c);
+        String[] packages = new String[apps.size()];
+        long[] recent = new long[apps.size()];
+        for (int i = 0; i < packages.length; i++) {
+            packages[i] = apps.get(i).packageName;
+            recent[i] = prefs.getLong("recent." + packages[i], 0);
+        }
+        return WorkspaceNative.ranked(packages, kinds(apps), recent, kind, saved);
+    }
+
+    public static List<App> featured(Context c, List<App> apps) {
+        List<App> result = new ArrayList<>();
+        for (int index : ranked(c, apps, WorkspacePolicy.ALL, "")) result.add(apps.get(index));
+        return result;
+    }
+
+    static App preferred(Context c, List<App> apps, String category) {
+        String saved = prefs(c).getString("paired." + category, "");
+        int[] result = ranked(c, apps, WorkspacePolicy.kind(category), saved);
+        return result.length == 0 ? null : apps.get(result[0]);
     }
 }

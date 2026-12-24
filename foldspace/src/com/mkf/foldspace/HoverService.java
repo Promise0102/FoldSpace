@@ -21,15 +21,16 @@ public final class HoverService extends Service {
     private ForegroundAppProbe entryProbe;
     private String lastAutoPackage="";
     private int lastSourceTask=-1;
-    private boolean suppressed, lastHover, receiverRegistered,destroyed;
+    private final OverlayNative lifecycle = new OverlayNative();
+    private boolean lastHover, receiverRegistered;
     private long lastWrite;
     private final BroadcastReceiver screen=new BroadcastReceiver(){
         public void onReceive(Context c,Intent i){
-            if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())){hide();}
-            else if(Intent.ACTION_USER_PRESENT.equals(i.getAction()) && monitor.hovering() && !suppressed) beginEntry();
+            if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())) dispatch(OverlayNative.SLEEP, null);
+            else if(Intent.ACTION_USER_PRESENT.equals(i.getAction())) dispatch(OverlayNative.UNLOCK, null);
         }
     };
-    public static void suppressCurrent(){if(instance!=null){instance.suppressed=true;instance.hide();}}
+    public static void suppressCurrent(){if(instance!=null) instance.dispatch(OverlayNative.SUPPRESS, null);}
     @Override public void onCreate(){
         super.onCreate(); instance=this; windows=(WindowManager)getSystemService(WINDOW_SERVICE);
         NotificationManager nm=getSystemService(NotificationManager.class);
@@ -44,8 +45,9 @@ public final class HoverService extends Service {
         receiverRegistered=true;
         monitor=new FoldMonitor(this,(angle,hover,available)->{
             boolean changed=hover!=lastHover;
-            if(!hover){suppressed=false;hide();}else if(changed && !suppressed) beginEntry();
             lastHover=hover;
+            if(changed || (!hover && lifecycle.suppressed()))
+                dispatch(hover ? OverlayNative.ENTER : OverlayNative.LEAVE, null);
             if(overlay!=null) overlay.status(angle,hover,available);
             diagnostics(angle,hover,available,changed);
         });
@@ -55,15 +57,35 @@ public final class HoverService extends Service {
         if(intent!=null && STOP.equals(intent.getAction())){AppCatalog.prefs(this).edit().putBoolean("auto",false).apply();stopSelf();return START_NOT_STICKY;}
         return START_STICKY;
     }
-    private boolean mayShow(){return !destroyed && overlay==null && retiringOverlay==null && !MainActivity.visible && !suppressed && monitor.hovering() && Settings.canDrawOverlays(this)
-        && !getSystemService(KeyguardManager.class).isKeyguardLocked() && getSystemService(PowerManager.class).isInteractive();}
-    private void beginEntry(){
-        if(!mayShow() || entryProbe!=null)return;
-        ForegroundAppProbe attempt=new ForegroundAppProbe(this);entryProbe=attempt;
-        attempt.start(app->{if(entryProbe!=attempt)return;entryProbe=null;if(mayShow())show(app);});
+    private void dispatch(int event, AppCatalog.App running) {
+        boolean mayEnter = event == OverlayNative.ENTER || event == OverlayNative.UNLOCK
+            || event == OverlayNative.PROBED || event == OverlayNative.RETIRED;
+        boolean allowed = mayEnter && !MainActivity.visible && Settings.canDrawOverlays(this)
+            && !getSystemService(KeyguardManager.class).isKeyguardLocked()
+            && getSystemService(PowerManager.class).isInteractive();
+        switch (lifecycle.dispatch(event, allowed)) {
+            case OverlayNative.PROBE:
+                ForegroundAppProbe attempt = new ForegroundAppProbe(this);
+                entryProbe = attempt;
+                attempt.start(app -> {
+                    if (entryProbe != attempt) return;
+                    entryProbe = null;
+                    dispatch(OverlayNative.PROBED, app);
+                });
+                break;
+            case OverlayNative.CANCEL_PROBE:
+                if (entryProbe != null) entryProbe.cancel();
+                entryProbe = null;
+                break;
+            case OverlayNative.SHOW:
+                show(running);
+                break;
+            case OverlayNative.RETIRE:
+                hide();
+                break;
+        }
     }
     private void show(AppCatalog.App running){
-        if(!mayShow())return;
         SpacePanel next=new SpacePanel(this,new SpacePanel.Actions(){
             public void launch(AppCatalog.App app){
                 AppCatalog.record(HoverService.this,app);
@@ -72,7 +94,7 @@ public final class HoverService extends Service {
             public void restart(){openSettingsAction("restart");}
             public void overlayPermission(){openSettingsAction("overlay");}
             public void shizuku(){openSettingsAction("shizuku");}
-            public void close(){suppressed=true;hide();}
+            public void close(){dispatch(OverlayNative.SUPPRESS, null);}
         },true);
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN|WindowManager.LayoutParams.FLAG_FULLSCREEN,PixelFormat.TRANSLUCENT);
@@ -81,32 +103,35 @@ public final class HoverService extends Service {
         try{windows.addView(next,p);overlay=next;lastAutoPackage=running==null?"":running.packageName;lastSourceTask=running==null?-1:running.existingTaskId;
             if(running!=null)next.post(()->{if(overlay==next)next.openAutomatically(running);});
             next.status(monitor.angle(),monitor.hovering(),monitor.available());Log.i("FoldSpace","overlay shown autoPackage="+lastAutoPackage);diagnostics(monitor.angle(),monitor.hovering(),monitor.available(),true);}
-        catch(RuntimeException e){next.dispose();Log.e("FoldSpace","overlay unavailable",e);}
+        catch(RuntimeException e){
+            if (overlay == next) dispatch(OverlayNative.SUPPRESS, null);
+            else { next.dispose(); dispatch(OverlayNative.ATTACH_FAILED, null); }
+            Log.e("FoldSpace","overlay unavailable",e);
+        }
     }
     private void hide(){
-        if(entryProbe!=null){entryProbe.cancel();entryProbe=null;}
-        if(overlay==null)return;
         SpacePanel old=overlay;overlay=null;retiringOverlay=old;
         old.dispose(()->{
             try{windows.removeView(old);}catch(IllegalArgumentException ignored){}
             if(retiringOverlay==old)retiringOverlay=null;
             Log.i("FoldSpace","overlay hidden after background return");diagnostics(monitor.angle(),monitor.hovering(),monitor.available(),true);
-            if(!destroyed && monitor.hovering() && !suppressed)beginEntry();
+            dispatch(OverlayNative.RETIRED, null);
         });
     }
     private void openSettingsAction(String action){
-        suppressed=true;hide();startActivity(new Intent(this,MainActivity.class).putExtra("settings",true).putExtra("settings_action",action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        dispatch(OverlayNative.SUPPRESS, null);
+        startActivity(new Intent(this,MainActivity.class).putExtra("settings",true).putExtra("settings_action",action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP));
     }
     private void diagnostics(float angle,boolean hover,boolean available,boolean changed){
         long now=SystemClock.elapsedRealtime();if(!changed && now-lastWrite<1000)return;lastWrite=now;
         try{
             File dir=getExternalFilesDir(null);if(dir==null)return;
             JSONObject obj=new JSONObject();obj.put("timestamp",System.currentTimeMillis());obj.put("angle",Float.isNaN(angle)?JSONObject.NULL:angle);
-            obj.put("hover",hover);obj.put("sensorAvailable",available);obj.put("overlayVisible",overlay!=null || retiringOverlay!=null);obj.put("overlayClosing",retiringOverlay!=null);obj.put("suppressed",suppressed);
+            obj.put("hover",hover);obj.put("sensorAvailable",available);obj.put("overlayVisible",overlay!=null || retiringOverlay!=null);obj.put("overlayClosing",retiringOverlay!=null);obj.put("suppressed",lifecycle.suppressed());
             obj.put("autoPackage",lastAutoPackage);obj.put("sourceTaskId",lastSourceTask);obj.put("range","110-140");obj.put("holdMs",FoldPolicy.HOLD_MS);
             try(FileOutputStream out=new FileOutputStream(new File(dir,"posture-status.json"))){out.write(obj.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}
         }catch(Exception e){Log.w("FoldSpace","diagnostics unavailable",e);}
     }
-    @Override public void onDestroy(){destroyed=true;if(monitor!=null)monitor.stop();hide();if(receiverRegistered)unregisterReceiver(screen);instance=null;super.onDestroy();}
+    @Override public void onDestroy(){dispatch(OverlayNative.DESTROY, null);if(monitor!=null)monitor.stop();if(receiverRegistered)unregisterReceiver(screen);instance=null;super.onDestroy();}
     @Override public IBinder onBind(Intent i){return null;}
 }

@@ -4,20 +4,19 @@ package com.mkf.foldspace;
 final class UpperAppSwipe {
     private final float slop,threshold;
     private float startX,startY;
-    private int mode; // 0 ended, 1 undecided, 2 horizontal, 3 native
+    private static final int ENDED = 0, TRACKING = 1, HORIZONTAL = 2;
+    private int mode;
     UpperAppSwipe(float slop,float threshold){this.slop=slop;this.threshold=threshold;}
-    void start(float x,float y){startX=x;startY=y;mode=1;}
+    void start(float x,float y){startX=x;startY=y;mode=TRACKING;}
     boolean move(float x,float y,int pointers){
-        if(mode==0 || mode==3)return false;
-        if(pointers!=1 || !Float.isFinite(x) || !Float.isFinite(y)){mode=3;return false;}
-        float dx=Math.abs(x-startX),dy=Math.abs(y-startY);
-        if(mode==1){if(dx>slop && dx>dy*1.35f)mode=2;else if(dy>slop)mode=3;}
-        return mode==2;
+        mode = PostureNative.swipeMove(mode, x-startX, y-startY, pointers, slop);
+        return mode == HORIZONTAL;
     }
     int finish(float x,float y){
-        boolean horizontal=move(x,y,1);float dx=x-startX,dy=y-startY;mode=0;
-        return horizontal && Math.abs(dx)>=threshold && Math.abs(dx)>Math.abs(dy)*1.35f?(dx<0?1:-1):0;
+        int previous = mode;
+        mode = ENDED;
+        return PostureNative.swipeFinish(previous, x-startX, y-startY, slop, threshold);
     }
-    void cancel(){mode=0;}
+    void cancel(){mode=ENDED;}
     float distance(float x){return x-startX;}
 }

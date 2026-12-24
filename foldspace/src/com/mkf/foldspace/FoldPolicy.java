@@ -1,26 +1,22 @@
 package com.mkf.foldspace;
 
-/** User-defined inclusive range with symmetric, continuous three-second dwell. */
+/** Per-monitor storage for the Rust posture tracker, using Android elapsed realtime. */
 public final class FoldPolicy {
-    public static final long HOLD_MS=3000;
-    public static boolean valid(float angle){return !Float.isNaN(angle) && !Float.isInfinite(angle) && angle>=0 && angle<=180;}
+    public static final long HOLD_MS = PostureNative.holdMillis();
+    public static boolean valid(float angle) { return PostureNative.valid(angle); }
     public static boolean candidate(float angle, boolean wasHovering) {
-        return valid(angle) && angle>=110f && angle<=140f;
+        return PostureNative.candidate(angle);
     }
     public static final class Tracker {
-        private boolean hovering,pending,target;
-        private long since;
-        public boolean accept(float angle,long now){
-            if(!valid(angle)){pending=false;return false;}
-            boolean next=candidate(angle,hovering);
-            if(next==hovering)pending=false;
-            else if(!pending || target!=next){pending=true;target=next;since=now;}
-            return advance(now);
+        // [hovering, pending since or -1]. Never retain a native reference between events.
+        private final long[] state = {0, -1};
+        public boolean accept(float angle, long now) {
+            return PostureNative.foldStep(state, now, true, angle);
         }
-        public boolean advance(long now){if(!pending || now-since<HOLD_MS)return false;hovering=target;pending=false;return true;}
-        public boolean hovering(){return hovering;}
-        public long delay(long now){return pending?Math.max(0,HOLD_MS-(now-since)):-1;}
-        public void reset(){hovering=false;pending=false;}
+        public boolean advance(long now) { return PostureNative.foldStep(state, now, false, 0); }
+        public boolean hovering() { return state[0] != 0; }
+        public long delay(long now) { return PostureNative.foldDelay(state[1], now); }
+        public void reset() { state[0] = 0; state[1] = -1; }
     }
     private FoldPolicy() {}
 }

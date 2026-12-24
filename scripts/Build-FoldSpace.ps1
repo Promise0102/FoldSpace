@@ -1,12 +1,14 @@
 [CmdletBinding()]
 param(
-    [string]$Version = '0.6.3',
+    [string]$Version = '0.7.0',
+    [string]$Ndk = $env:ANDROID_NDK_HOME,
     [string]$BuildToolsVersion = '36.0.0',
     [string]$AndroidPlatform,
     [string]$OutputDirectory
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Resolve-AndroidTools.ps1')
+Initialize-FoldSpaceRust
 $projectRoot = Split-Path -Parent $PSScriptRoot
 [xml]$sourceManifest = Get-Content -LiteralPath (Join-Path $projectRoot 'foldspace\AndroidManifest.xml') -Raw
 $manifestVersion = $sourceManifest.manifest.GetAttribute('versionName','http://schemas.android.com/apk/res/android')
@@ -21,6 +23,8 @@ foreach($entry in @(@{path=$glassSource.sourcePath;hash=$glassSource.sha256},@{p
     if((Get-FileHash -LiteralPath (Join-Path $projectRoot $entry.path) -Algorithm SHA256).Hash -ne $entry.hash){throw 'Liquid glass source or license hash mismatch.'}
 }
 $sdkPath = Resolve-FoldSpaceAndroidSdk
+if (!$Ndk) { $Ndk = Join-Path $sdkPath 'ndk/28.2.13676358' }
+$Ndk = (Resolve-Path -LiteralPath $Ndk).Path
 $buildTools = Join-Path $sdkPath ('build-tools/' + $BuildToolsVersion)
 if (!(Test-Path -LiteralPath (Join-Path $buildTools 'aapt2.exe'))) { throw 'Requested Android Build Tools version not found.' }
 $androidJar = Resolve-FoldSpaceAndroidJar $sdkPath $AndroidPlatform
@@ -34,12 +38,17 @@ $outputPath = Join-Path $OutputDirectory ('foldspace-' + $Version + '-signed.apk
 if (Test-Path -LiteralPath $outputPath) { throw 'Signed output already exists.' }
 $stagePath = Join-Path $env:TEMP ('foldspace-build-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stagePath | Out-Null
+& (Join-Path $PSScriptRoot 'Build-Rust.ps1') -Stage $stagePath -Ndk $Ndk -Version $manifestVersion
 Copy-Item -LiteralPath (Join-Path $projectRoot 'foldspace\res') -Destination $stagePath -Recurse
 Copy-Item -LiteralPath (Join-Path $projectRoot 'foldspace\src') -Destination $stagePath -Recurse
 Copy-Item -LiteralPath (Join-Path $projectRoot 'foldspace\AndroidManifest.xml') -Destination $stagePath
 New-Item -ItemType Directory -Path (Join-Path $stagePath 'libs'),(Join-Path $stagePath 'assets') | Out-Null
 Get-ChildItem -LiteralPath (Join-Path $projectRoot 'foldspace\libs') -Filter *.jar | Copy-Item -Destination (Join-Path $stagePath 'libs')
 Get-ChildItem -LiteralPath (Join-Path $projectRoot 'foldspace\libs') -Filter *.txt | Copy-Item -Destination (Join-Path $stagePath 'assets')
+$rustLicense = Join-Path (& rustc --print sysroot) 'share/doc/rust/COPYRIGHT-library.html'
+if (Test-Path -LiteralPath $rustLicense) {
+    Copy-Item -LiteralPath $rustLicense -Destination (Join-Path $stagePath 'assets/Rust-std-COPYRIGHT.html')
+}
 Push-Location $stagePath
 try {
     & "$buildTools\aapt2.exe" compile --dir res -o compiled.zip
@@ -50,7 +59,7 @@ try {
     $sourceFiles = @(Get-ChildItem -Path src,gen -Filter *.java -Recurse | ForEach-Object { $_.FullName })
     $dependencies = @(Get-ChildItem -LiteralPath (Join-Path $stagePath 'libs') -Filter *.jar | ForEach-Object { $_.FullName })
     $compilePath = (@($androidJar) + $dependencies) -join ';'
-    & "$javaBin\javac.exe" -encoding UTF-8 -source 8 -target 8 -Xlint:-options -classpath $compilePath -d classes $sourceFiles
+    & "$javaBin\javac.exe" -encoding UTF-8 -source 8 -target 8 -Xlint:-options -classpath $compilePath -h headers -d classes $sourceFiles
     if ($LASTEXITCODE) { throw 'Java compilation failed' }
     & "$javaBin\jar.exe" cf classes.jar -C classes .
     if ($LASTEXITCODE) { throw 'Class archive failed' }
@@ -58,7 +67,14 @@ try {
     if ($LASTEXITCODE) { throw 'Dex compilation failed' }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::Open((Join-Path $stagePath 'resources.apk'),[IO.Compression.ZipArchiveMode]::Update)
-    try { [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $stagePath 'dex\classes.dex'),'classes.dex') | Out-Null } finally { $zip.Dispose() }
+    try {
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $stagePath 'dex\classes.dex'),'classes.dex') | Out-Null
+        foreach ($library in Get-ChildItem -LiteralPath (Join-Path $stagePath 'lib') -Recurse -Filter 'libfoldspace.so') {
+            $entry = 'lib/' + $library.Directory.Name + '/libfoldspace.so'
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $library.FullName, $entry, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    } finally { $zip.Dispose() }
+    $nativeReport = & (Join-Path $PSScriptRoot 'Test-RustApk.ps1') -Apk (Join-Path $stagePath 'resources.apk') -Ndk $Ndk -Headers (Join-Path $stagePath 'headers')
     New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
     & (Join-Path $PSScriptRoot 'Sign-Apk.ps1') -InputApk (Join-Path $stagePath 'resources.apk') -OutputApk $outputPath -BuildTools $buildTools
     if (!(Test-Path -LiteralPath $outputPath)) { throw 'Signed APK missing' }
@@ -66,7 +82,10 @@ try {
         package='com.mkf.foldspace'; version=$manifestVersion
         versionCode=$sourceManifest.manifest.GetAttribute('versionCode','http://schemas.android.com/apk/res/android')
         sha256=(Get-FileHash -LiteralPath $outputPath -Algorithm SHA256).Hash
-        source='foldspace native project'; requires='User-authorized running Shizuku for video/game dual-region hosting'
+        source='FoldSpace Rust core with Android bindings'; requires='User-authorized running Shizuku for video/game dual-region hosting'
+        rustCompiler=(& rustc -V)
+        cargoLockSha256=(Get-FileHash -LiteralPath (Join-Path $projectRoot 'foldspace/rust/Cargo.lock')).Hash
+        nativeLibraries=$nativeReport
         deviceValidation='Not performed by this build script; fullscreen UI and upper-host interactions require device validation.'
         dependencies=$dependencyRecords
         liquidGlassSource=$glassSource

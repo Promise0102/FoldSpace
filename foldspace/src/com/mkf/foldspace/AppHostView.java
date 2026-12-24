@@ -19,8 +19,11 @@ public final class AppHostView extends FrameLayout implements TextureView.Surfac
     private boolean disposed,recorded,failed;
     private java.util.function.IntPredicate appSwipe;
     private UpperAppSwipe swipe;
+    private final RenderNative.Controls geometry=new RenderNative.Controls();
+    private final Matrix padTransform=new Matrix();
     private Bitmap backdrop;
-    private long backdropAt;
+    private long backdropAt=-1;
+    private final Rect backdropBounds=new Rect();
     private final Paint backdropPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
     public AppHostView(Context c,AppCatalog.App app,int slot,Runnable launched){
         super(c);this.app=app;this.slot=slot;this.launched=launched;setBackgroundColor(0xFF0B1221);
@@ -38,7 +41,17 @@ public final class AppHostView extends FrameLayout implements TextureView.Surfac
         TextView settingsButton=SpaceStyle.button(getContext(),"设置");settingsButton.setContentDescription("打开下半屏设置");settingsButton.setOnClickListener(v->settings.run());bar.addView(settingsButton,new LinearLayout.LayoutParams(dp(76),dp(48)));
         box.addView(bar,new LinearLayout.LayoutParams(-1,dp(48)));
         View pad=new View(getContext());pad.setBackground(new LiquidGlassDrawable(pad,26));pad.setContentDescription("触控区，轻点及上下滑动同步到上方应用");pad.setFocusable(true);
-        pad.setOnTouchListener((v,event)->{v.getParent().requestDisallowInterceptTouchEvent(true);if(controller!=null && width>0 && height>0){MotionEvent mapped=MotionEvent.obtain(event);Matrix transform=new Matrix();transform.setScale(width/(float)Math.max(1,v.getWidth()),height/(float)Math.max(1,v.getHeight()));mapped.transform(transform);controller.touch(mapped);mapped.recycle();}return true;});
+        pad.setOnTouchListener((v,event)->{
+            v.getParent().requestDisallowInterceptTouchEvent(true);
+            if(controller==null)return true;
+            if(geometry.prepare(width,height,v.getWidth(),v.getHeight(),getResources().getDisplayMetrics().density)
+                    && geometry.canMap())padTransform.setScale(geometry.scaleX(),geometry.scaleY());
+            if(!geometry.canMap())return true;
+            // Android transforms every pointer and historical sample as one event.
+            MotionEvent mapped=MotionEvent.obtain(event);
+            try{mapped.transform(padTransform);controller.touch(mapped);}finally{mapped.recycle();}
+            return true;
+        });
         LinearLayout.LayoutParams padParams=new LinearLayout.LayoutParams(-1,0,1);padParams.topMargin=dp(12);box.addView(pad,padParams);
         TextView note=SpaceStyle.text(getContext(),"触控区轻点和滑动均传递到上方应用",10,SpaceStyle.MUTED);note.setGravity(Gravity.CENTER);box.addView(note,new LinearLayout.LayoutParams(-1,dp(26)));return box;
     }
@@ -46,7 +59,11 @@ public final class AppHostView extends FrameLayout implements TextureView.Surfac
     @Override public boolean onInterceptTouchEvent(MotionEvent event){
         if(slot!=0 || appSwipe==null)return false;
         int action=event.getActionMasked();
-        if(action==MotionEvent.ACTION_DOWN){swipe=new UpperAppSwipe(ViewConfiguration.get(getContext()).getScaledTouchSlop(),Math.max(dp(48),Math.min(dp(110),getWidth()*.18f)));swipe.start(event.getRawX(),event.getRawY());return false;}
+        if(action==MotionEvent.ACTION_DOWN){
+            geometry.prepare(getWidth(),getHeight(),0,0,getResources().getDisplayMetrics().density);
+            swipe=new UpperAppSwipe(ViewConfiguration.get(getContext()).getScaledTouchSlop(),geometry.threshold());
+            swipe.start(event.getRawX(),event.getRawY());return false;
+        }
         if(swipe==null)return false;
         if(action==MotionEvent.ACTION_CANCEL){swipe.cancel();return false;}
         // Interception sends ACTION_CANCEL to the hosted app before this view owns the horizontal drag.
@@ -56,7 +73,7 @@ public final class AppHostView extends FrameLayout implements TextureView.Surfac
         if(slot!=0 || appSwipe==null || swipe==null)return super.onTouchEvent(event);
         int action=event.getActionMasked();
         if(event.getPointerCount()>1 || action==MotionEvent.ACTION_CANCEL){swipe.cancel();restoreDrag();return true;}
-        if(action==MotionEvent.ACTION_MOVE){setTranslationX(Math.max(-getWidth()*.16f,Math.min(getWidth()*.16f,swipe.distance(event.getRawX())*.24f)));return true;}
+        if(action==MotionEvent.ACTION_MOVE){setTranslationX(geometry.drag(swipe.distance(event.getRawX())));return true;}
         if(action==MotionEvent.ACTION_UP){int direction=swipe.finish(event.getRawX(),event.getRawY());if(direction==0 || !appSwipe.test(direction))restoreDrag();return true;}
         return true;
     }
@@ -78,16 +95,20 @@ public final class AppHostView extends FrameLayout implements TextureView.Surfac
     void drawBackdrop(Canvas canvas){
         // Only the lower game can lie behind our floating controls. Use a bounded, reusable
         // thumbnail instead of reading the full game frame or recursively drawing TextureView.
-        if(slot!=1 || disposed || !texture.isAvailable() || width<=0 || height<=0)return;
+        if(slot!=1 || disposed || !texture.isAvailable())return;
         long now=android.os.SystemClock.uptimeMillis();
-        if(backdrop==null || now-backdropAt>=100){
-            int w=Math.min(480,width),h=Math.max(1,Math.round(height*w/(float)width));
+        long sample=RenderNative.sample(true,width,height,backdrop==null?0:backdrop.getWidth(),
+                backdrop==null?0:backdrop.getHeight(),now,backdropAt);
+        if(sample<0)return;
+        if(sample>0){
+            int w=(int)(sample>>>32),h=(int)sample;
             if(backdrop==null || backdrop.getWidth()!=w || backdrop.getHeight()!=h){releaseBackdrop();backdrop=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);}
-            texture.getBitmap(backdrop);backdropAt=now;
+            if(texture.getBitmap(backdrop)==null){releaseBackdrop();return;}
+            backdropAt=now;
         }
-        if(backdrop!=null)canvas.drawBitmap(backdrop,null,new Rect(0,0,getWidth(),getHeight()),backdropPaint);
+        if(backdrop!=null){backdropBounds.set(0,0,getWidth(),getHeight());canvas.drawBitmap(backdrop,null,backdropBounds,backdropPaint);}
     }
-    private void releaseBackdrop(){backdrop=null;backdropAt=0;}
+    private void releaseBackdrop(){backdrop=null;backdropAt=-1;}
     public void ready(int id){failed=false;message.setVisibility(GONE);texture.setAlpha(0);texture.animate().alpha(1).setDuration(240).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();if(!recorded){recorded=true;launched.run();}}
     public void error(String value){failed=true;message.setText(value+"\n请使用目录按钮重新选择应用");message.setVisibility(VISIBLE);message.setBackgroundColor(0xE60B1221);}
     public void state(JSONObject state){} // progress UI was deliberately removed; host diagnostics remain available

@@ -2,21 +2,29 @@ package com.mkf.foldspace;
 
 /** A window request has no access to global auto-rotate settings and needs no timer. */
 final class OrientationSession {
-    static final int LANDSCAPE=0; // ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+    private static final int NO_WRITE = Integer.MIN_VALUE;
     interface Window {int requested();void request(int orientation);}
     private final Window window;
-    private int previous;
-    private boolean started,changed;
+    private int previous = NO_WRITE;
+    private boolean started;
     OrientationSession(Window window){this.window=window;}
     void start(){
         if(started)return;
-        previous=window.requested();changed=previous!=LANDSCAPE;
-        if(changed)window.request(LANDSCAPE);
+        int initial = window.requested();
+        int target = PostureNative.orientationTarget(true, initial, initial);
+        if (target != NO_WRITE) {
+            window.request(target);
+            previous = initial;
+        }
         started=true;
     }
     void close(){
-        if(!started)return;started=false;
-        // Preserve a more recent explicit request made by another part of the same window.
-        if(changed && window.requested()==LANDSCAPE)window.request(previous);
+        if (!started) return;
+        started = false;
+        int saved = previous;
+        previous = NO_WRITE;
+        if (saved == NO_WRITE) return;
+        int target = PostureNative.orientationTarget(false, saved, window.requested());
+        if (target != NO_WRITE) window.request(target);
     }
 }

@@ -22,14 +22,18 @@ final class HoverRotation {
     private boolean closeFinished;
     private final Runnable closeTimeout=this::completeClose;
     private boolean closed,pending;
-    private long deadline,wideSince=-1;
+    private PhysicalOrientation.Verification verification;
     HoverRotation(View view,Runnable changed){this.view=view;this.changed=changed;}
     boolean isClosed(){return closed;}
     boolean isPending(){return !closed && pending;}
     static HoverRotation owner(String token){return OWNERS.get(token);}
     void start(){
         if(closed || pending || session!=null)return;
-        pending=true;deadline=SystemClock.uptimeMillis()+5000;changed.run();
+        pending=true;
+        long started = SystemClock.uptimeMillis();
+        verification = new PhysicalOrientation.Verification(started);
+        int initialDelay = verification.poll(started, false, 0, 0, -1);
+        changed.run();
         try{
             if(view.getLayoutParams() instanceof WindowManager.LayoutParams){
                 // ColorOS may ignore orientation on TYPE_APPLICATION_OVERLAY. Use an opaque
@@ -44,7 +48,7 @@ final class HoverRotation {
                 if(!(context instanceof Activity))throw new IllegalStateException("No Activity available for orientation");
                 attach((Activity)context);
             }
-            main.postDelayed(verify,150);
+            main.postDelayed(verify,initialDelay);
         }catch(RuntimeException error){fail("横屏页面未能启动，请返回折境空间后重试",error);}
     }
     void attachHelper(RotationActivity activity){
@@ -66,11 +70,19 @@ final class HoverRotation {
         long now=SystemClock.uptimeMillis();
         Display display=view.getContext().getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
         Display.Mode mode=display==null?null:display.getMode();int rotation=display==null?-1:display.getRotation();
-        boolean wide=session!=null && mode!=null && PhysicalOrientation.landscape(mode.getPhysicalWidth(),mode.getPhysicalHeight(),rotation);
-        if(wide){if(wideSince<0)wideSince=now;if(now-wideSince>=350){pending=false;changed.run();Log.i("FoldSpaceRotation","Landscape confirmed mode="+mode.getPhysicalWidth()+"x"+mode.getPhysicalHeight()+" rotation="+rotation);return;}}
-        else wideSince=-1;
-        if(now>=deadline){fail(session==null?"横屏页面未启动，请在折境空间内重试":"系统尚未执行横屏，请检查本应用的大屏方向设置",null);return;}
-        main.postDelayed(this,150);
+        int width = mode == null ? 0 : mode.getPhysicalWidth();
+        int height = mode == null ? 0 : mode.getPhysicalHeight();
+        int result = verification.poll(now, session != null, width, height, rotation);
+        if (result == PhysicalOrientation.Verification.CONFIRMED) {
+            pending = false;
+            changed.run();
+            Log.i("FoldSpaceRotation", "Landscape confirmed mode="+width+"x"+height+" rotation="+rotation);
+        } else if (result < 0) {
+            fail(result == PhysicalOrientation.Verification.ACTIVITY_TIMEOUT
+                    ? "横屏页面未启动，请在折境空间内重试" : "系统尚未执行横屏，请检查本应用的大屏方向设置", null);
+        } else {
+            main.postDelayed(this, result);
+        }
     }};
     private void fail(String message,Exception error){
         Log.w("FoldSpaceRotation",message,error);close();Toast.makeText(view.getContext(),message,Toast.LENGTH_LONG).show();
@@ -83,7 +95,7 @@ final class HoverRotation {
         if(current!=null)try{current.close();}catch(RuntimeException error){Log.w("FoldSpaceRotation","Activity already removed while releasing orientation",error);}
         RotationActivity old=helper;helper=null;changed.run();
         if(old!=null && !old.isDestroyed()){
-            retiringHelper=old;main.postDelayed(closeTimeout,1500);if(!old.isFinishing())old.finishAndRemoveTask();
+            retiringHelper=old;main.postDelayed(closeTimeout,PostureNative.closeTimeoutMillis());if(!old.isFinishing())old.finishAndRemoveTask();
         }else completeClose();
     }
     private void completeClose(){

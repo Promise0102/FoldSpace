@@ -1,5 +1,11 @@
 # 验证范围
 
+## 0.7.0 Rust 重写版
+
+- Rust 1.90.0 与 NDK 28.2.13676358。26 个 Rust 单测通过，Clippy 以警告视为错误的方式检查通过。14 组桌面 JVM 测试以 `-Xcheck:jni` 运行通过，覆盖原有行为、中文应用目录、跨线程释放的事件顺序、重复授权、过期回调、独立进程加载方式和异常清理。
+- 完成资源、Java、DEX 和四架构 Rust 编译。签名 APK 内的每个库均含 43 个与 javac 头文件匹配的 JNI 导出。已核对 ELF 架构、16 KiB 加载段对齐及签名后各库的 SHA-256。APK 签名、ZIP 对齐检查通过，签名证书与本地 0.6.3 一致。
+- 当前无连接的 Find N2。Android 34 模拟器未成功启动，未在 Android 上安装或运行此版本。桌面测试不能证明 ColorOS 会允许 Shizuku 用户服务加载原生库，也不能验证跨显示区行为、续播、帧率和多指操作。设备验收步骤见 [Rust 实现](RUST.md)。
+
 ## 0.6.3 后台退出与贴边侧栏 — 2026-10-26
 
 退出路径不再使用会置前的 am display move-stack，而是通过 Shizuku 用户服务对本应用临时显示区内的任务进行归还。创建带本次 cookie 的临时后台 root，以一份 WindowContainerTransaction 顺序执行 root 置底、任务移入 root、任务脱离到目标显示区底部。只删除 getChildTasks 确认没有子任务的本次临时 root，不注册 TaskOrganizer，不操作其他任务的前后台位置。优先在修改系统任务前解析所需 API。

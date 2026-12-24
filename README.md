@@ -2,9 +2,11 @@
 
 折叠屏半展开时，在上半屏运行视频、下半屏运行游戏，提供按需双开、四宫格目录与视频手势控制的独立 Android 实验应用。
 
-当前版本 **0.6.3（正式发布）**，包名 `com.mkf.foldspace`。2026-10-27 将同版本预发布转为正式 Release，安装包与签名保持不变。先前版本主要在 OPPO Find N2 / Android 16 / ColorOS 16.0.5 上验证；0.6.3 的后台退场与贴边侧栏尚待真机确认。需要用户启动并授权 **Shizuku**，无需 Root。
+**[v0.7.0 正式版 · Rust 核心重写](https://github.com/Promise0102/FoldSpace/releases/tag/v0.7.0)** · [下载签名 APK](https://github.com/Promise0102/FoldSpace/releases/download/v0.7.0/foldspace-0.7.0-signed.apk) · [SHA-256 校验文件](https://github.com/Promise0102/FoldSpace/releases/download/v0.7.0/SHA256SUMS)
 
-> 已知问题：抖音在全屏与上半屏之间切换后，同一条视频仍可能从头播放。先前的恢复尝试未通过真机接续测试，0.6.3 不声称修复该问题。
+包名 `com.mkf.foldspace`。使用时需要启动并授权 **Shizuku**，无需 Root。0.7.0 已通过桌面测试及安装包检查，尚未在 Android 设备上运行验证。
+
+> 抖音在全屏与上半屏之间切换后，同一条视频仍可能从头播放。此次重写沿用了原有的进度恢复策略。
 
 ## 功能
 
@@ -29,7 +31,7 @@
 
 ## 安装与使用
 
-1. 从 [v0.6.3 发布页](https://github.com/Promise0102/FoldSpace/releases/tag/v0.6.3) 下载签名 APK 和 `SHA256SUMS` 校验文件，或按下文从源码构建。构建输出为 `output/foldspace-0.6.3-signed.apk`。
+1. 在 [v0.7.0 发布页](https://github.com/Promise0102/FoldSpace/releases/tag/v0.7.0) 下载并安装 `foldspace-0.7.0-signed.apk`。可直接覆盖本仓库发布的 0.6.3 版本。更新后打开一次折境空间。
 2. 安装并启动 [Shizuku](https://shizuku.rikka.app/)，授权折境空间。
 3. 打开折境空间，在设置中开启自动悬停并允许悬浮窗。
 4. 在正在使用的应用中，将手机保持在 110°–140°约 3 秒，等待自动接入上半屏；完全展开等范围外位置保持 3 秒退出。
@@ -38,13 +40,18 @@
 
 更新后打开一次折境空间；若此前已开启自动悬停，会恢复监测服务。系统强行停止应用、限制后台服务或停止 Shizuku 后，需要重新启动相应服务。
 
+## Rust 与 Android 分工
+
+业务代码位于 [foldspace/rust/src](foldspace/rust/src)。Rust 负责悬停状态、应用选择、上下分区布局、滑动手势、横屏确认、显示会话、后台归还和渲染参数。Java 保留 Activity、Service、View、传感器回调、系统权限、Binder 和 Shizuku 调用。液态玻璃仍使用原 AGSL 着色器。每个进程加载自己的 `libfoldspace.so`。模块与测试说明见 [Rust 实现](docs/RUST.md)。
+
 ## 构建
 
-Windows + PowerShell 7、JDK 17 或更高版本、Android SDK。无需 Gradle。SDK 需要 Build Tools **36.0.0** 及 Android **API 37** 平台；脚本兼容平台目录 `android-37` 和 `android-37.0`。
+Windows + PowerShell 7、JDK 17 或更高版本、Rust 1.90 或更高版本和 Cargo。Android SDK 需要 Build Tools **36.0.0**、Android **API 37** 平台及 NDK **28.2.13676358**。脚本兼容平台目录 `android-37` 和 `android-37.0`，无需 Gradle。
 
-设置 `JAVA_HOME` 和 `ANDROID_HOME`（或 `ANDROID_SDK_ROOT`），然后在项目根目录执行：
+设置 `JAVA_HOME` 和 `ANDROID_HOME`（或 `ANDROID_SDK_ROOT`）。使用 rustup 的机器先安装四个交叉编译目标，已有目标可跳过第一行。首次构建需要 Cargo 下载锁定的依赖，已有缓存可使用离线模式。
 
 ```powershell
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
 pwsh -File ./scripts/Test-FoldSpaceControls.ps1
 pwsh -File ./scripts/Build-FoldSpace.ps1
 ```
@@ -57,15 +64,15 @@ pwsh -File ./scripts/Build-FoldSpace.ps1
 pwsh -File ./scripts/Build-FoldSpace.ps1 -OutputDirectory ./build-output
 ```
 
-可通过 `-BuildToolsVersion`、`-AndroidPlatform` 参数指定本机 SDK 版本。`-Version` 必须与源码 Manifest 一致。
+可通过 `-BuildToolsVersion`、`-AndroidPlatform` 参数指定 SDK 版本，使用 `-Ndk` 或 `ANDROID_NDK_HOME` 指定 NDK 根目录。`-Version` 必须与 AndroidManifest.xml 和 Cargo.toml 一致。
 
 ## 验证与限制
 
-自动检查包括 46 项折叠范围及持续计时断言、2041 项进度坐标断言、15 项播放恢复条件断言，以及 13 项应用分类／分区断言、2515 项独立会话及过期释放断言、55 项窗口方向生命周期断言、26 项一次手势切换一个应用及原生手势保留断言、15 项原生屏幕方向确认断言、50 项后台归还顺序与非破坏清理断言。已完成资源 / Java / DEX 编译、签名和 ZIP 对齐检查。
+0.7.0 已通过 26 个 Rust 单测和 14 组桌面 JVM 测试。后者通过 `-Xcheck:jni` 加载同一份 Rust 源码编译出的桌面动态库。APK 构建会检查每个 ABI 的 JNI 导出、ELF 架构和 16 KiB 段对齐，再完成签名和 ZIP 对齐验证。
 
-Find N2 真机确认了上半屏显示抖音、视频目录、自动进入与退出、现有任务移动。进度接续测试未通过，其他折叠设备、全部视频内容及长时间后台运行尚未全面验证。详见 [验证记录](docs/VALIDATION.md) 和 [更新记录](docs/CHANGELOG.md)。
+早期 Java 版本在 OPPO Find N2 / Android 16 / ColorOS 16.0.5 上确认过上半屏显示抖音、视频目录、自动进入与退出、现有任务移动。进度接续测试未通过。详见 [验证记录](docs/VALIDATION.md) 和 [更新记录](docs/CHANGELOG.md)。
 
-0.6.3 尚未验证真机后台归还、贴边侧栏、Activity 横屏、显式双开、液态玻璃效果及通知隐藏、游戏帧率、多指操作及手动方向还原。部分游戏可能拒绝辅助显示、失焦暂停或抢占音频焦点；受保护视频可能黑屏。双开指两个不同应用同时显示，不复制账号或同一应用的数据。
+0.7.0 的 Android 进程与 Shizuku 服务加载、铰链识别、后台归还、贴边侧栏、手动横屏、双开及触控均待真机验证。部分游戏可能拒绝辅助显示、失焦暂停或抢占音频焦点，受保护视频可能黑屏。双开指两个不同应用同时显示，不复制账号或同一应用的数据。
 
 后台归还使用系统任务容器事务，部分系统可能限制相关接口；失败时会在移除临时显示区后尝试将任务置后，此回退仍可能出现短暂前台变化。
 

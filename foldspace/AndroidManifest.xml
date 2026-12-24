@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.mkf.foldspace" android:versionCode="13" android:versionName="0.6.3">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.mkf.foldspace" android:versionCode="14" android:versionName="0.7.0">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -7,7 +7,7 @@
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <uses-feature android:name="android.hardware.sensor.hinge_angle" android:required="false" />
     <queries><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent></queries>
-    <application android:theme="@style/SpaceTheme" android:label="折境空间" android:icon="@drawable/ic_space" android:allowBackup="false" android:supportsRtl="true">
+    <application android:theme="@style/SpaceTheme" android:label="折境空间" android:icon="@drawable/ic_space" android:allowBackup="false" android:supportsRtl="true" android:extractNativeLibs="true">
         <property android:name="android.window.PROPERTY_COMPAT_ALLOW_ORIENTATION_OVERRIDE" android:value="false" />
         <property android:name="android.window.PROPERTY_COMPAT_ALLOW_DISPLAY_ORIENTATION_OVERRIDE" android:value="false" />
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />

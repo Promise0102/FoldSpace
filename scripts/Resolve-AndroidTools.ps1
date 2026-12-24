@@ -1,3 +1,15 @@
+function Initialize-FoldSpaceRust {
+    if (Get-Command cargo.exe -ErrorAction SilentlyContinue) { return }
+    # A project-local fallback for machines without Rust on PATH. No system-wide setup.
+    $tools = Join-Path $env:LOCALAPPDATA 'FoldSpace'
+    $bin = Join-Path $tools 'rust-1.90.0-gnu/bin'
+    if (!(Test-Path -LiteralPath (Join-Path $bin 'cargo.exe'))) {
+        throw 'Rust 1.90+ and Cargo are required. See the Android targets in README.md.'
+    }
+    $env:PATH = $bin + ';' + $env:PATH
+    if (!$env:CARGO_HOME) { $env:CARGO_HOME = Join-Path $tools 'cargo-home' }
+}
+
 function Resolve-FoldSpaceJavaBin {
     if ($env:JAVA_HOME -and (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME 'bin/javac.exe'))) {
         return (Join-Path $env:JAVA_HOME 'bin')
