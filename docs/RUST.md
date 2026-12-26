@@ -1,13 +1,13 @@
-# FoldSpace 0.7.0 的 Rust 实现
+# FoldSpace 0.7.1 的 Rust 实现
 
-`foldspace/rust` 是一个 Cargo 工程，生成名为 `foldspace` 的动态库。Android 仍使用系统控件和现有 Shizuku API。应用与 Shizuku 用户服务分别加载库，各自持有状态。
+`foldspace/rust` 是一个 Cargo 工程，生成名为 `foldspace` 的动态库。应用与分区服务分别加载库，各自持有状态。分区服务默认通过 Shizuku 运行，也可选择 libsu RootService。
 
 | 模块 | Rust 负责的行为 | Android 侧 |
 | --- | --- | --- |
 | [posture.rs](../foldspace/rust/src/posture.rs) | 110°–140°连续 3 秒进入，范围外连续 3 秒退出，横向手势识别，方向确认及超时 | 传感器、时钟、触摸事件和 Activity 方向请求 |
 | [overlay.rs](../foldspace/rust/src/overlay.rs) | 决定何时查询前台、展示、取消、收起和等待退出，处理锁屏与过期事件 | 读取权限和屏幕状态，接收广播，创建、移除悬浮窗 |
 | [workspace.rs](../foldspace/rust/src/workspace.rs) | 分类、推荐、配对、翻页、上下分区及贴边栏布局 | 应用图标、中文排序、偏好存取、View 和动画 |
-| [client.rs](../foldspace/rust/src/client.rs) | 自动监测启用与恢复、两区共享授权请求、连接和释放顺序 | 权限窗口、Shizuku 绑定、串行 Binder 请求 |
+| [client.rs](../foldspace/rust/src/client.rs) | 授权方式选择和按钮状态、自动监测启用与恢复、两区共享授权请求、连接和释放顺序 | 权限窗口、Shizuku 或 libsu 绑定、串行 Binder 请求 |
 | [host.rs](../foldspace/rust/src/host.rs) | 显示会话路由、任务选择、后台事务顺序与清理、播放恢复判断及坐标 | 调用者身份检查、系统任务、VirtualDisplay、MediaSession 和输入事件 |
 | [render.rs](../foldspace/rust/src/render.rs) | 采样节流、缩略图界限、玻璃参数、触控和拖动几何 | 原 AGSL、Canvas、RenderNode、TextureView 和 Matrix |
 
@@ -15,7 +15,9 @@
 
 每个窗口或会话在 Java 侧保存独立的数值状态。事件进入 Rust 后，状态机返回下一状态和待执行的动作。Java 先保存状态再执行动作，因此系统同步回调也能看到最新状态。跨进程通信继续使用 Binder，Rust 不在两个进程之间传递指针。触控区仅把尺寸交给 Rust 计算，屏幕内容和 Android 对象仍由所属线程管理。
 
-应用进程通过 `System.loadLibrary` 加载。Shizuku 用户服务从 PackageManager 获取本应用的 `nativeLibraryDir`，按绝对路径加载系统安装的库。Manifest 显式启用原生库提取，服务版本提升至 10。两个进程都检查 JNI 接口版本。后台归还时，Rust 通过一次调用内的 Java 桥接对象操作系统事务，只有确认临时容器为空才删除。
+应用进程通过 `System.loadLibrary` 加载。分区服务从 PackageManager 获取本应用的 `nativeLibraryDir`，按绝对路径加载系统安装的库。Manifest 显式启用原生库提取，服务版本提升至 11。两个进程都检查 JNI 接口版本。后台归还时，Rust 通过一次调用内的 Java 桥接对象操作系统事务，只有确认临时容器为空才删除。
+
+RootAccess 只从设置按钮发起连接。应用用一次临时 shell 启动 libsu 的非守护服务，通过单次 Binder 回调检查系统提供的 UID 为 0，核对服务版本，再保存选择并关闭临时 shell。ShellHostService 校验调用方为本应用的完整 UID。HostBinding 固定每个客户端的连接方式，切换时等待旧会话释放。后台只复用当前已验证的连接。
 
 ## 构建与检查
 
@@ -39,4 +41,4 @@ Windows GNU 链接器对中文路径的支持有限。脚本默认把 Cargo 编�
 3. 普通选择只启动一个应用。单开视频时用下半区切换抖音视频，再点击“游戏双开”，确认下半区接收游戏触控。上半区左右滑动每次只切换一个视频应用。
 4. 展开并收起右侧工具栏，测试横屏、还原、锁屏、快速退出与重新进入。观察原系统旋转开关、视频重播、音频和游戏焦点。
 
-0.7.0 尚未完成上述设备测试。验证结果见 [验证记录](VALIDATION.md)。
+0.7.1 已验证覆盖升级、外屏授权入口和监测恢复，其余场景仍待测试。Root 模式另需已取得 Root 的设备，验收步骤见 [验证记录](VALIDATION.md)。

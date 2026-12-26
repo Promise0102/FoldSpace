@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Version = '0.7.0',
+    [string]$Version = '0.7.1',
     [string]$Ndk = $env:ANDROID_NDK_HOME,
     [string]$BuildToolsVersion = '36.0.0',
     [string]$AndroidPlatform,
@@ -14,6 +14,8 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $manifestVersion = $sourceManifest.manifest.GetAttribute('versionName','http://schemas.android.com/apk/res/android')
 if ($Version -ne $manifestVersion) { throw 'Requested output version does not match the source manifest.' }
 $dependencyRecords = Get-Content -LiteralPath (Join-Path $projectRoot 'foldspace\libs\dependencies.json') -Raw | ConvertFrom-Json
+$rootBootstrap = @($dependencyRecords | Where-Object { $_.file -ceq 'assets/main.jar' })
+if ($rootBootstrap.Count -ne 1) { throw 'Expected one pinned libsu assets/main.jar.' }
 foreach ($dependency in $dependencyRecords) {
     $actual = (Get-FileHash -LiteralPath (Join-Path $projectRoot ('foldspace\libs\' + $dependency.file)) -Algorithm SHA256).Hash
     if ($actual -ne $dependency.sha256) { throw ('Dependency hash mismatch: ' + $dependency.file) }
@@ -43,7 +45,15 @@ Copy-Item -LiteralPath (Join-Path $projectRoot 'foldspace\res') -Destination $st
 Copy-Item -LiteralPath (Join-Path $projectRoot 'foldspace\src') -Destination $stagePath -Recurse
 Copy-Item -LiteralPath (Join-Path $projectRoot 'foldspace\AndroidManifest.xml') -Destination $stagePath
 New-Item -ItemType Directory -Path (Join-Path $stagePath 'libs'),(Join-Path $stagePath 'assets') | Out-Null
-Get-ChildItem -LiteralPath (Join-Path $projectRoot 'foldspace\libs') -Filter *.jar | Copy-Item -Destination (Join-Path $stagePath 'libs')
+# libsu loads its pre-dexed bootstrap through AssetManager. Only the pinned
+# top-level JARs belong on the javac classpath and in the app's D8 inputs.
+foreach ($dependency in $dependencyRecords) {
+    $file = $dependency.file
+    $destination = if ($file -ceq 'assets/main.jar') { 'assets' }
+                   elseif ($file -cmatch '^[A-Za-z0-9_.-]+\.jar$') { 'libs' }
+                   else { throw ('Unexpected dependency path: ' + $file) }
+    Copy-Item -LiteralPath (Join-Path $projectRoot "foldspace/libs/$file") -Destination (Join-Path $stagePath $destination)
+}
 Get-ChildItem -LiteralPath (Join-Path $projectRoot 'foldspace\libs') -Filter *.txt | Copy-Item -Destination (Join-Path $stagePath 'assets')
 $rustLicense = Join-Path (& rustc --print sysroot) 'share/doc/rust/COPYRIGHT-library.html'
 if (Test-Path -LiteralPath $rustLicense) {
@@ -68,6 +78,14 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::Open((Join-Path $stagePath 'resources.apk'),[IO.Compression.ZipArchiveMode]::Update)
     try {
+        $bootstrap = $zip.GetEntry('assets/main.jar')
+        if (!$bootstrap) { throw 'Missing libsu bootstrap in APK assets.' }
+        $stream = $bootstrap.Open()
+        try {
+            if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ne $rootBootstrap[0].sha256) {
+                throw 'libsu bootstrap hash mismatch in APK assets.'
+            }
+        } finally { $stream.Dispose() }
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $stagePath 'dex\classes.dex'),'classes.dex') | Out-Null
         foreach ($library in Get-ChildItem -LiteralPath (Join-Path $stagePath 'lib') -Recurse -Filter 'libfoldspace.so') {
             $entry = 'lib/' + $library.Directory.Name + '/libfoldspace.so'
@@ -82,7 +100,7 @@ try {
         package='com.mkf.foldspace'; version=$manifestVersion
         versionCode=$sourceManifest.manifest.GetAttribute('versionCode','http://schemas.android.com/apk/res/android')
         sha256=(Get-FileHash -LiteralPath $outputPath -Algorithm SHA256).Hash
-        source='FoldSpace Rust core with Android bindings'; requires='User-authorized running Shizuku for video/game dual-region hosting'
+        source='FoldSpace Rust core with Android bindings'; requires='User-authorized Shizuku (default) or optional Root access via libsu for video/game hosting'
         rustCompiler=(& rustc -V)
         cargoLockSha256=(Get-FileHash -LiteralPath (Join-Path $projectRoot 'foldspace/rust/Cargo.lock')).Hash
         nativeLibraries=$nativeReport

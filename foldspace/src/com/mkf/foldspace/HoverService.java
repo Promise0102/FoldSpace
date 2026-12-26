@@ -40,6 +40,7 @@ public final class HoverService extends Service {
         Notification note=new Notification.Builder(this,"hover_monitor_internal").setSmallIcon(R.drawable.ic_space).setContentTitle("折境空间 · 自动悬停")
             .setOnlyAlertOnce(true).setLocalOnly(true).setContentText("自动悬停监测正在运行").setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"停止监测",stop).build()).build();
         startForeground(7,note);
+        RootAccess.monitor(true);
         IntentFilter filter=new IntentFilter(Intent.ACTION_SCREEN_OFF);filter.addAction(Intent.ACTION_USER_PRESENT);
         if(Build.VERSION.SDK_INT>=33) registerReceiver(screen,filter,Context.RECEIVER_NOT_EXPORTED); else registerReceiver(screen,filter);
         receiverRegistered=true;
@@ -132,6 +133,6 @@ public final class HoverService extends Service {
             try(FileOutputStream out=new FileOutputStream(new File(dir,"posture-status.json"))){out.write(obj.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}
         }catch(Exception e){Log.w("FoldSpace","diagnostics unavailable",e);}
     }
-    @Override public void onDestroy(){dispatch(OverlayNative.DESTROY, null);if(monitor!=null)monitor.stop();if(receiverRegistered)unregisterReceiver(screen);instance=null;super.onDestroy();}
+    @Override public void onDestroy(){dispatch(OverlayNative.DESTROY, null);if(monitor!=null)monitor.stop();if(receiverRegistered)unregisterReceiver(screen);instance=null;RootAccess.monitor(false);super.onDestroy();}
     @Override public IBinder onBind(Intent i){return null;}
 }

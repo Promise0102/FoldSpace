@@ -1,11 +1,9 @@
 package com.mkf.foldspace;
 
 import android.content.*;
-import android.content.pm.PackageManager;
 import android.os.*;
 import java.util.concurrent.*;
 import org.json.JSONObject;
-import rikka.shizuku.Shizuku;
 
 /** Takes one foreground-task snapshot before the hover window is added. Never asks in background. */
 public final class ForegroundAppProbe {
@@ -13,7 +11,7 @@ public final class ForegroundAppProbe {
     private final Context context;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService io=Executors.newSingleThreadExecutor();
-    private final Shizuku.UserServiceArgs args;
+    private final HostBinding binding;
     private boolean closed,bound;
     private Callback callback;
     private final Runnable timeout=()->finish(null);
@@ -29,11 +27,11 @@ public final class ForegroundAppProbe {
         }
         public void onServiceDisconnected(ComponentName name){finish(null);}
     };
-    public ForegroundAppProbe(Context c){context=c.getApplicationContext();args=AppHostController.userServiceArgs(context);}
+    public ForegroundAppProbe(Context c){context=c.getApplicationContext();binding=new HostBinding(context);}
     public void start(Callback result){
         callback=result;
-        try{if(!Shizuku.pingBinder() || Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED){finish(null);return;}
-            bound=true;main.postDelayed(timeout,2500);Shizuku.bindUserService(args,connection);
+        try{if(!binding.online() || !binding.granted()){finish(null);return;}
+            bound=true;main.postDelayed(timeout,2500);binding.bind(connection);
         }catch(RuntimeException e){finish(null);}
     }
     private void resolve(String json){
@@ -43,9 +41,9 @@ public final class ForegroundAppProbe {
             AppCatalog.resolveRunning(context,component,task.getInt("taskId"),task.getInt("displayId"),this::finish);
         }catch(Exception e){finish(null);}
     }
-    private void finish(AppCatalog.App app){if(closed)return;Callback result=callback;cancel();if(result!=null)result.ready(app);}
+    private void finish(AppCatalog.App app){if(closed)return;Callback result=callback;cancel();if(result!=null)result.ready(binding.root==RootAccess.selected(context)?app:null);}
     public void cancel(){
         if(closed)return;closed=true;main.removeCallbacks(timeout);io.shutdown();
-        if(bound)try{Shizuku.unbindUserService(args,connection,false);}catch(RuntimeException ignored){}
+        if(bound)binding.unbind(connection);
     }
 }

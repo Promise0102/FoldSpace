@@ -31,3 +31,24 @@ foreach ($test in $tests) {
     if ($LASTEXITCODE) { throw "Test failed: $class" }
 }
 Write-Output "Passed $($tests.Count) JVM test suites with JNI checks."
+
+# Run client-side authorization against local substitutes only, in an isolated
+# classpath. No Android device, privileged shell or real permission request.
+$fixtureRoot = Join-Path $projectRoot 'foldspace/tests/root'
+$fixtureStage = Join-Path $testStage 'root'
+New-Item -Path $fixtureStage -ItemType Directory | Out-Null
+$fixtures = @(Get-ChildItem -LiteralPath $fixtureRoot -Recurse -Filter '*.java')
+$clients = @('RootAccess.java','HostBinding.java','HostProtocol.java') | ForEach-Object { Join-Path $source $_ }
+& "$javaBin\javac.exe" -encoding UTF-8 -d $fixtureStage $fixtures.FullName $clients
+if ($LASTEXITCODE) { throw 'Root client fixture compilation failed' }
+$cases = @(
+    'default','granted','dual','toRoot','denied','nosu','wrongUid','wrongVersion','noCallback',
+    'cancelBefore','cancelLate','timeout','retry','disconnect','idle','secondary','oldSession',
+    'disconnectedReconnect','nullBinding','dead','launchFail','doubleCancel','queuedRetry',
+    'pendingRetry','earlyRetry','deniedRetry','duplicateConnection','leaveDuringPrompt'
+)
+foreach ($case in $cases) {
+    & "$javaBin\java.exe" -cp $fixtureStage com.mkf.foldspace.Check $case
+    if ($LASTEXITCODE) { throw "Root client test failed: $case" }
+}
+Write-Output "Passed $($cases.Count) offline authorization scenarios with simulated system services."

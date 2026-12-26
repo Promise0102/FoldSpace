@@ -28,7 +28,7 @@ public final class AppHostView extends FrameLayout implements TextureView.Surfac
     public AppHostView(Context c,AppCatalog.App app,int slot,Runnable launched){
         super(c);this.app=app;this.slot=slot;this.launched=launched;setBackgroundColor(0xFF0B1221);
         texture=new TextureView(c);texture.setSurfaceTextureListener(this);addView(texture,new LayoutParams(-1,-1));
-        message=SpaceStyle.text(c,"正在连接 Shizuku，准备分区应用…",14,SpaceStyle.WHITE);message.setGravity(Gravity.CENTER);message.setPadding(dp(20),dp(12),dp(20),dp(12));addView(message,new LayoutParams(-1,-1));
+        message=SpaceStyle.text(c,RootAccess.selected(c)?"正在连接 Root 服务…":"正在连接 Shizuku…",14,SpaceStyle.WHITE);message.setGravity(Gravity.CENTER);message.setPadding(dp(20),dp(12),dp(20),dp(12));addView(message,new LayoutParams(-1,-1));
         texture.setOnTouchListener((v,event)->{if(controller!=null)controller.touch(event);return true;});
     }
     public View controls(Runnable directory,Runnable settings,Runnable games,TextView rotateButton){

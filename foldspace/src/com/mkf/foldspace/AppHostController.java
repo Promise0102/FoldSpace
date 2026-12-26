@@ -18,14 +18,20 @@ public final class AppHostController {
     private final IBinder ownerToken=new Binder();
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService io=Executors.newSingleThreadExecutor();
-    private final Shizuku.UserServiceArgs args;
+    private final HostBinding binding;
     private volatile IBinder binder;
     private Surface surface;
     private int width,height,density;
     private volatile int displayId=-1;
     private static boolean permissionRequested;
     private static final int HOST_PERMISSION_REQUEST=843;
-    static {Shizuku.addBinderDeadListener(()->permissionRequested=false);Shizuku.addRequestPermissionResultListener((code,result)->{if(code==HOST_PERMISSION_REQUEST)permissionRequested=false;});}
+    private static boolean watchingPermission;
+    private static void watchPermission(){
+        if(watchingPermission)return;
+        watchingPermission=true;
+        Shizuku.addBinderDeadListener(()->permissionRequested=false);
+        Shizuku.addRequestPermissionResultListener((code,result)->{if(code==HOST_PERMISSION_REQUEST)permissionRequested=false;});
+    }
     private final int requestCode=HOST_PERMISSION_REQUEST;
     private volatile boolean disposed;
     private final ClientNative lifecycle = new ClientNative();
@@ -49,16 +55,15 @@ public final class AppHostController {
     };
     public AppHostController(Context c,AppCatalog.App app,int slot,Listener listener){
         context=c.getApplicationContext();this.app=app;this.slot=slot;this.listener=listener;
-        args=userServiceArgs(context);
-        Shizuku.addRequestPermissionResultListener(permission);
+        binding=new HostBinding(context);
+        if(!binding.root){watchPermission();Shizuku.addRequestPermissionResultListener(permission);}
     }
-    public static Shizuku.UserServiceArgs userServiceArgs(Context c){return new Shizuku.UserServiceArgs(new ComponentName(c,ShellHostService.class)).daemon(false).tag("foldspace-upper-host").version(HostProtocol.SERVICE_VERSION).processNameSuffix("upper_host");}
     public void prepare(Surface s,int w,int h,int dpi){surface=s;width=w;height=h;density=dpi;authorize();}
     private void authorize(){
         if(disposed)return;
         try{
-            boolean online = Shizuku.pingBinder();
-            boolean granted = online && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+            boolean online = binding.online();
+            boolean granted = online && binding.granted();
             apply(lifecycle.prepare(online, granted, permissionRequested));
         }catch(RuntimeException e){report(e);}
     }
@@ -70,19 +75,19 @@ public final class AppHostController {
                     Shizuku.requestPermission(requestCode);
                     break;
                 case ClientNative.BIND:
-                    Shizuku.bindUserService(args, connection);
+                    binding.bind(connection);
                     break;
                 case ClientNative.CREATE:
                     create();
                     break;
                 case ClientNative.OFFLINE:
-                    listener.error("请先启动 Shizuku，再返回应用目录重试；本功能无需 Root。");
+                    listener.error(binding.root ? "请在设置中重新连接 Root，或切换到 Shizuku。" : "请先启动 Shizuku，再返回应用目录重试。");
                     break;
                 case ClientNative.DENIED:
                     listener.error("需要允许 Shizuku，才能在分区内运行应用。可返回目录后重试。");
                     break;
                 case ClientNative.DISCONNECTED:
-                    listener.error("Shizuku 连接中断，请启动 Shizuku 后重试。");
+                    listener.error(binding.root ? "Root 服务已断开，请在设置中重新连接。" : "Shizuku 连接中断，请启动 Shizuku 后重试。");
                     break;
             }
         } catch (RuntimeException e) {
@@ -122,11 +127,11 @@ public final class AppHostController {
     public void dispose(Runnable completion){
         if(completion!=null){if(releaseFinished){main.post(completion);return;}releaseCallbacks.add(completion);}
         if(lifecycle.event(ClientNative.CLOSE, false) != ClientNative.RELEASE)return;
-        disposed=true;Shizuku.removeRequestPermissionResultListener(permission);
+        disposed=true;if(!binding.root)Shizuku.removeRequestPermissionResultListener(permission);
         io.execute(()->{try{if(binder!=null && displayId>=0)record("release",call(HostProtocol.RELEASE,null,Parcel::readString));}catch(Exception e){record("release error",e.toString());}
             finally{main.post(()->{
                 if(lifecycle.event(ClientNative.RELEASED, false) == ClientNative.UNBIND){
-                    try{Shizuku.unbindUserService(args,connection,false);}catch(RuntimeException ignored){}
+                    binding.unbind(connection);
                 }
                 releaseFinished=true;java.util.ArrayList<Runnable> callbacks=new java.util.ArrayList<>(releaseCallbacks);releaseCallbacks.clear();for(Runnable done:callbacks)done.run();
             });}
@@ -141,7 +146,7 @@ public final class AppHostController {
     }
     private interface Reader<T>{T read(Parcel p);}
     private <T>T call(int code,Writer writer,Reader<T> reader)throws Exception{
-        IBinder target=binder;if(target==null || !target.isBinderAlive())throw new IllegalStateException("Shizuku user service unavailable");
+        IBinder target=binder;if(target==null || !target.isBinderAlive())throw new IllegalStateException("分区服务不可用");
         Parcel in=Parcel.obtain(),out=Parcel.obtain();try{in.writeInterfaceToken(HostProtocol.TOKEN);if(code!=HostProtocol.CREATE)in.writeInt(displayId);if(writer!=null)writer.write(in);if(!target.transact(code,in,out,0))throw new IllegalStateException("Unsupported host operation");out.readException();return reader.read(out);}finally{in.recycle();out.recycle();}
     }
     private void report(Exception e){android.util.Log.e("FoldSpaceHostClient","Host operation failed",e);main.post(()->{if(!disposed)listener.error("分区运行失败："+e.getMessage());});}

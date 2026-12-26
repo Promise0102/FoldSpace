@@ -1,4 +1,4 @@
-//! Shizuku host decisions. JNI owns only call-local references. No process-global registry,
+//! Shared host decisions. JNI owns only call-local references. No process-global registry,
 //! native pointers, or serialized Java objects cross a service or Binder boundary.
 
 use jni::errors::Result;

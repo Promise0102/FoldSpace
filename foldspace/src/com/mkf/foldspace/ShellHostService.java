@@ -15,7 +15,7 @@ import java.lang.reflect.*;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** Runs only in the explicitly authorized Shizuku shell user service, not in the app UID. */
+/** Private display host, run by Shizuku or inside the explicitly bound libsu service. */
 public final class ShellHostService extends Binder {
     private final HandlerThread workerThread=new HandlerThread("upper-host");
     private final HandlerThread automationEvents=new HandlerThread("upper-accessibility-events");
@@ -49,14 +49,30 @@ public final class ShellHostService extends Binder {
         android.content.pm.ApplicationInfo app=shellContext.getPackageManager().getApplicationInfo("com.mkf.foldspace",0);
         ownerUid=app.uid;
         NativeLoader.loadFromInstalledApp(app.nativeLibraryDir);
-        backgroundReturn=new BackgroundTaskRestorer(shellContext);workerThread.start();automationEvents.start();worker=new Handler(workerThread.getLooper());worker.post(LegacyRotationRecovery::restore);
+        backgroundReturn=new BackgroundTaskRestorer(shellContext);workerThread.start();automationEvents.start();worker=new Handler(workerThread.getLooper());
+        // Never process an old shell-owned recovery file with superuser privileges.
+        if(android.os.Process.myUid()==2000)worker.post(LegacyRotationRecovery::restore);
     }
     public ShellHostService(Context ignored) throws Exception { this(); }
     @Override protected boolean onTransact(int code,Parcel data,Parcel reply,int flags) throws RemoteException {
-        if(code==16777115){int uid=Binder.getCallingUid();if(uid!=ownerUid && uid!=2000 && uid!=0)throw new SecurityException("Not owner");worker.post(()->{for(Session session:sessions.values()){active=session;release();}System.exit(0);});if(reply!=null)reply.writeNoException();return true;}
-        if(code<1 || code>9)return super.onTransact(code,data,reply,flags);
+        if(code==16777115){int uid=Binder.getCallingUid();if(uid!=ownerUid && uid!=2000 && uid!=0)throw new SecurityException("Not owner");worker.post(()->{try{releaseAll();}finally{System.exit(0);}});if(reply!=null)reply.writeNoException();return true;}
+        if(code<1 || code>HostProtocol.VERIFY_ROOT)return super.onTransact(code,data,reply,flags);
         if(Binder.getCallingUid()!=ownerUid)throw new SecurityException("Only FoldSpace may control this display");
         data.enforceInterface(HostProtocol.TOKEN);
+        if(code==HostProtocol.VERIFY_ROOT){
+            if(android.os.Process.myUid()!=0)throw new SecurityException("Root service required");
+            IBinder witness=data.readStrongBinder();
+            Parcel proof=Parcel.obtain(),answer=Parcel.obtain();
+            try {
+                proof.writeInterfaceToken(HostProtocol.TOKEN);
+                if(witness==null || !witness.transact(HostProtocol.VERIFY_ROOT,proof,answer,0))
+                    throw new SecurityException("Missing root callback");
+                answer.readException();
+                reply.writeNoException();
+                reply.writeInt(HostProtocol.SERVICE_VERSION);
+            } finally { proof.recycle();answer.recycle(); }
+            return true;
+        }
         final int session=code==HostProtocol.CREATE || code==HostProtocol.CURRENT_APP?-1:data.readInt();
         try {
             if(code==HostProtocol.CURRENT_APP){String current=run(()->foreground().toString());reply.writeNoException();reply.writeString(current);
@@ -298,6 +314,19 @@ public final class ShellHostService extends Binder {
             }catch(Exception e){Log.w("FoldSpaceHost","Playback restore unavailable",e);}
         }while(SystemClock.uptimeMillis()<deadline);
         if(active.continuity.endsWith("(checking)"))active.continuity="native restore not confirmed";
+    }
+    private void releaseAll(){
+        for(Session session:sessions.values()){
+            active=session;
+            try{release();}catch(RuntimeException e){Log.w("FoldSpaceHost","Display cleanup failed",e);}
+        }
+    }
+    // libsu terminates its non-daemon process as soon as onDestroy returns.
+    void closeRootHost(){
+        CountDownLatch done=new CountDownLatch(1);
+        worker.post(()->{try{releaseAll();}finally{done.countDown();}});
+        try{done.await(3,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+        workerThread.quitSafely();automationEvents.quitSafely();
     }
     private void release(){
         if(active==null)return;

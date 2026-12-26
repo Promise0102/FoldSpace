@@ -2,9 +2,12 @@
 
 折叠屏半展开时，在上半屏运行视频、下半屏运行游戏，提供按需双开、四宫格目录与视频手势控制的独立 Android 实验应用。
 
-**[v0.7.0 正式版 · Rust 核心重写](https://github.com/Promise0102/FoldSpace/releases/tag/v0.7.0)** · [下载签名 APK](https://github.com/Promise0102/FoldSpace/releases/download/v0.7.0/foldspace-0.7.0-signed.apk) · [SHA-256 校验文件](https://github.com/Promise0102/FoldSpace/releases/download/v0.7.0/SHA256SUMS)
+**[v0.7.1 正式版 · 可选 Root 授权](https://github.com/Promise0102/FoldSpace/releases/tag/v0.7.1)** · [下载签名 APK](https://github.com/Promise0102/FoldSpace/releases/download/v0.7.1/foldspace-0.7.1-signed.apk) · [SHA-256 校验文件](https://github.com/Promise0102/FoldSpace/releases/download/v0.7.1/SHA256SUMS)
 
-包名 `com.mkf.foldspace`。使用时需要启动并授权 **Shizuku**，无需 Root。0.7.0 已通过桌面测试及安装包检查，尚未在 Android 设备上运行验证。
+> [!IMPORTANT]
+> **作者使用的 OPPO Find N2 没有 Root。** 新增的 Root 模式属于实验功能，尚未在已 Root 的手机上验证实际授权、分区运行和触控。默认仍使用 Shizuku，无需 Root。
+
+包名 `com.mkf.foldspace`。本版还修复了 Find N2 外屏上「设置」按钮显示不全的问题。
 
 > 抖音在全屏与上半屏之间切换后，同一条视频仍可能从头播放。此次重写沿用了原有的进度恢复策略。
 
@@ -31,18 +34,25 @@
 
 ## 安装与使用
 
-1. 在 [v0.7.0 发布页](https://github.com/Promise0102/FoldSpace/releases/tag/v0.7.0) 下载并安装 `foldspace-0.7.0-signed.apk`。可直接覆盖本仓库发布的 0.6.3 版本。更新后打开一次折境空间。
-2. 安装并启动 [Shizuku](https://shizuku.rikka.app/)，授权折境空间。
+1. 从 [v0.7.1 发布页](https://github.com/Promise0102/FoldSpace/releases/tag/v0.7.1) 下载并安装 `foldspace-0.7.1-signed.apk`。可直接覆盖本仓库发布的 0.7.0。更新后打开一次折境空间。
+2. 默认安装并启动 [Shizuku](https://shizuku.rikka.app/)，授权折境空间。已取得 Root 的设备也可以选择下方的 Root 模式。
 3. 打开折境空间，在设置中开启自动悬停并允许悬浮窗。
 4. 在正在使用的应用中，将手机保持在 110°–140°约 3 秒，等待自动接入上半屏；完全展开等范围外位置保持 3 秒退出。
 
 也可以在折境空间四宫格中选择视频或游戏，或点击“双开”启动默认组合。双开右边缘“‹”手柄展开侧边栏，可切换视频／游戏目录、手动横屏、分别返回、恢复视频单屏或打开设置。上半区左滑切到下一个视频应用、右滑切到上一个，依照视频目录顺序循环。目录和设置覆盖下半区时，不移除游戏或上方视频的显示会话。单屏触控区“返回”轻点向上方应用发送返回，长按回到视频目录；“游戏双开”进入游戏选择。使用设置页返回按钮或系统返回关闭二级设置。视频进度如需操作，可直接使用上方应用自身提供的控件。
 
-更新后打开一次折境空间；若此前已开启自动悬停，会恢复监测服务。系统强行停止应用、限制后台服务或停止 Shizuku 后，需要重新启动相应服务。
+### 可选 Root 模式
+
+仅支持已配置超级用户管理器且可使用 `su` 的 Android 主用户。折境空间不会给手机获取 Root。超级用户权限范围很大，请只向可信安装包授权。
+
+1. 打开 **设置 → 授权方式 → Root**，点击 **授权并使用 Root**，在超级用户管理器中确认。切换成功后收起当前分区，可重新选择应用。未通过授权或服务校验时保持原方式。
+2. 显示 **Root · 已连接** 后，可直接使用分区和手势，无需运行 Shizuku。自动悬停仍需悬浮窗权限和铰链传感器。连接在界面、监测或分区仍使用时保留。
+3. 服务断开或应用进程重启后，设置保留上次选择。请点击 **重新连接 Root**。后台监测不发起超级用户授权，未连接时只显示目录。
+4. 在同一处选择 **Shizuku → 切换到 Shizuku**，可在收起分区后断开 Root 服务。若需撤销超级用户管理器记住的授权，请在管理器中另行撤销。
 
 ## Rust 与 Android 分工
 
-业务代码位于 [foldspace/rust/src](foldspace/rust/src)。Rust 负责悬停状态、应用选择、上下分区布局、滑动手势、横屏确认、显示会话、后台归还和渲染参数。Java 保留 Activity、Service、View、传感器回调、系统权限、Binder 和 Shizuku 调用。液态玻璃仍使用原 AGSL 着色器。每个进程加载自己的 `libfoldspace.so`。模块与测试说明见 [Rust 实现](docs/RUST.md)。
+业务代码位于 [foldspace/rust/src](foldspace/rust/src)。Rust 负责授权界面状态、悬停状态、应用选择、上下分区布局、滑动手势、横屏确认、显示会话、后台归还和渲染参数。Java 负责 Activity、Service、View、传感器回调、系统权限、Binder、Shizuku 和 libsu 调用。液态玻璃仍使用原 AGSL 着色器。每个进程加载自己的 `libfoldspace.so`。模块与测试说明见 [Rust 实现](docs/RUST.md)。
 
 ## 构建
 
@@ -68,20 +78,20 @@ pwsh -File ./scripts/Build-FoldSpace.ps1 -OutputDirectory ./build-output
 
 ## 验证与限制
 
-0.7.0 已通过 26 个 Rust 单测和 14 组桌面 JVM 测试。后者通过 `-Xcheck:jni` 加载同一份 Rust 源码编译出的桌面动态库。APK 构建会检查每个 ABI 的 JNI 导出、ELF 架构和 16 KiB 段对齐，再完成签名和 ZIP 对齐验证。
+0.7.1 已通过 28 个 Rust 单测、15 组桌面 JNI 测试和 28 个模拟授权场景。APK 构建检查每个 ABI 的 JNI 导出、ELF 架构和 16 KiB 段对齐，并校验 libsu 引导包、APK 签名和 ZIP 对齐。
 
 早期 Java 版本在 OPPO Find N2 / Android 16 / ColorOS 16.0.5 上确认过上半屏显示抖音、视频目录、自动进入与退出、现有任务移动。进度接续测试未通过。详见 [验证记录](docs/VALIDATION.md) 和 [更新记录](docs/CHANGELOG.md)。
 
-0.7.0 的 Android 进程与 Shizuku 服务加载、铰链识别、后台归还、贴边侧栏、手动横屏、双开及触控均待真机验证。部分游戏可能拒绝辅助显示、失焦暂停或抢占音频焦点，受保护视频可能黑屏。双开指两个不同应用同时显示，不复制账号或同一应用的数据。
+0.7.1 在 Find N2 外屏已验证覆盖升级、默认选项、Root 预览与自动监测服务恢复。Root 与 Shizuku 服务加载、铰链识别、后台归还、贴边侧栏、手动横屏、双开及触控均待真机验证。部分游戏可能拒绝辅助显示、失焦暂停或抢占音频焦点，受保护视频可能黑屏。双开指两个不同应用同时显示，不复制账号或同一应用的数据。
 
 后台归还使用系统任务容器事务，部分系统可能限制相关接口；失败时会在移除临时显示区后尝试将任务置后，此回退仍可能出现短暂前台变化。
 
-目标应用可能在显示区、屏幕尺寸或其他配置变化时重建页面。Shizuku 授权不保证目标应用保留播放状态，也不能让未提供进度的内容自动支持跳转。
+目标应用可能在显示区、屏幕尺寸或其他配置变化时重建页面。两种授权方式都无法保证目标应用保留播放状态，也不能让未提供进度的内容自动支持跳转。
 
 ## 权限与数据
 
 - 悬浮窗用于半展开界面，前台服务用于持续监听铰链传感器；仍按 Android 要求提供服务通知对象，但不申请通知展示权限。Android 12 及以下仍可能显示服务通知。
-- Shizuku 用户服务以 shell 权限创建临时显示区、移动应用任务，并向目标应用传递触摸、返回和进度操作。手动横屏由点击触发的 Activity 方向请求完成；Shizuku 服务只在发现 0.5.0 遗留恢复日志时尝试一次清理。
+- Shizuku 和 Root 共用分区服务代码，创建临时显示区、移动应用任务、读取前台任务和可用的播放状态，向目标应用传递触摸、返回和进度操作。手动横屏由点击触发的 Activity 方向请求完成。只有使用 shell 身份时才尝试清理 0.5.0 遗留恢复日志。
 - 应用不申请联网权限。最近使用、搭配选择与设置保存在本地；技术诊断仅保存在应用自己的外部文件目录。
 - 仓库不包含签名私钥、设备日志、用户截图、原始厂商 APK 或反编译产物。
 

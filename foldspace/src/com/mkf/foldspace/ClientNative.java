@@ -12,6 +12,9 @@ final class ClientNative {
     private int state;
     private static native int step(int state, int event, boolean first, boolean second, boolean third);
     static native int autoMonitor(boolean request, boolean awaiting, boolean saved, boolean sensor, boolean overlay);
+    static final int SHIZUKU = 0, REQUEST_ROOT = 1, ROOT_READY = 2, SWITCH_BACK = 3,
+            CANCEL_ROOT = 4, DRAINING = 5;
+    static native int access(boolean selected, boolean previewRoot, boolean ready, boolean pending, boolean draining);
 
     int prepare(boolean online, boolean authorized, boolean pending) {
         return update(step(state, PREPARE, online, authorized, pending));

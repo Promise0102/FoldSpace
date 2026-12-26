@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
         catch(ActivityNotFoundException e){awaitingOverlay=false;Toast.makeText(this,"请在系统设置中管理本软件的悬浮窗权限",Toast.LENGTH_LONG).show();}
     }
     private void openShizuku(){
+        if(RootAccess.selected(this) || RootAccess.requesting())return;
         try{
             if(Shizuku.pingBinder()){
                 if(Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED)Shizuku.requestPermission(842);

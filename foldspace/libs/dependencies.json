@@ -32,5 +32,29 @@
     "sha256": "97DC45AFEFE3A1E421DA42B8B6E9F90491477C45FC6178203E3A5E8A05EE8553",
     "source": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation/1.3.0/annotation-1.3.0.jar",
     "license": "Apache-2.0"
+  },
+  {
+    "file": "libsu-core-6.0.0.jar",
+    "sha256": "58B5313BC19737346B6355972B92469A56AA5090CE9CFB7208AF796BF456FB57",
+    "source": "https://jitpack.io/com/github/topjohnwu/libsu/core/6.0.0/core-6.0.0.aar",
+    "archiveSha256": "A1CA5A8ADB9AB11C42B71FC2D2A61B5A95CB4CDD06DF0EB8C204C06813C2BB5B",
+    "archiveEntry": "classes.jar",
+    "license": "Apache-2.0"
+  },
+  {
+    "file": "libsu-service-6.0.0.jar",
+    "sha256": "9FC48A6F2F91D0F15E3361706285935580A8633628AF59DEC5D31F3A73342A7A",
+    "source": "https://jitpack.io/com/github/topjohnwu/libsu/service/6.0.0/service-6.0.0.aar",
+    "archiveSha256": "528BBCC3F057E8B5EA6F69A2DEEA1E0FF536880602E99E98763D7B74CF1D0659",
+    "archiveEntry": "classes.jar",
+    "license": "Apache-2.0"
+  },
+  {
+    "file": "assets/main.jar",
+    "sha256": "AE7FDB8B70BD2C1CC2C27043E985F8DC5CFFF2CB9142A1576DCDBC889763EF7B",
+    "source": "https://jitpack.io/com/github/topjohnwu/libsu/service/6.0.0/service-6.0.0.aar",
+    "archiveSha256": "528BBCC3F057E8B5EA6F69A2DEEA1E0FF536880602E99E98763D7B74CF1D0659",
+    "archiveEntry": "assets/main.jar",
+    "license": "Apache-2.0"
   }
 ]

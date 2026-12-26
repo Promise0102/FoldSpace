@@ -180,9 +180,90 @@ pub extern "system" fn Java_com_mkf_foldspace_ClientNative_autoMonitor(
     ) as jint
 }
 
+/// Only the explicit settings action may use RequestRoot. A persisted choice is
+/// not proof of authorization. A running display always keeps its original binding.
+#[repr(i32)]
+#[derive(Debug, Eq, PartialEq)]
+enum Access {
+    Shizuku,
+    RequestRoot,
+    Connected,
+    SwitchBack,
+    Cancel,
+    Draining,
+}
+
+fn access(selected: bool, preview: bool, ready: bool, pending: bool, draining: bool) -> Access {
+    if draining {
+        Access::Draining
+    } else if pending {
+        Access::Cancel
+    } else if !preview {
+        if selected {
+            Access::SwitchBack
+        } else {
+            Access::Shizuku
+        }
+    } else if selected && ready {
+        Access::Connected
+    } else {
+        Access::RequestRoot
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mkf_foldspace_ClientNative_access(
+    _: JNIEnv,
+    _: JClass,
+    selected: jboolean,
+    preview: jboolean,
+    ready: jboolean,
+    pending: jboolean,
+    draining: jboolean,
+) -> jint {
+    access(
+        selected != 0,
+        preview != 0,
+        ready != 0,
+        pending != 0,
+        draining != 0,
+    ) as jint
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn root_selection_is_distinct_from_a_verified_connection() {
+        use Access::*;
+        assert_eq!(access(false, false, false, false, false), Shizuku);
+        assert_eq!(access(false, true, false, false, false), RequestRoot);
+        assert_eq!(access(true, true, false, false, false), RequestRoot);
+        assert_eq!(access(true, true, true, false, false), Connected);
+        assert_eq!(access(true, false, true, false, false), SwitchBack);
+        assert_eq!(access(true, false, false, false, false), SwitchBack);
+    }
+
+    #[test]
+    fn no_second_request_during_authorization_or_release() {
+        for selected in [false, true] {
+            for preview in [false, true] {
+                for ready in [false, true] {
+                    assert_eq!(
+                        access(selected, preview, ready, true, false),
+                        Access::Cancel
+                    );
+                    for pending in [false, true] {
+                        assert_eq!(
+                            access(selected, preview, ready, pending, true),
+                            Access::Draining
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn simultaneous_slots_share_permission_then_bind_independently() {

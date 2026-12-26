@@ -2,7 +2,7 @@ package com.mkf.foldspace;
 
 import java.io.File;
 
-/** The app and the Shizuku user service use different class loaders and processes. */
+/** The app and the privileged host use different class loaders and processes. */
 final class NativeLoader {
     private static final String LIBRARY = "foldspace";
     private static boolean loaded;

@@ -13,7 +13,7 @@ import static com.mkf.foldspace.WorkspacePolicy.*;
 public final class SpacePanel extends FrameLayout {
     public interface Actions extends SettingsPanel.Actions {void launch(AppCatalog.App app);void close();}
     private final Actions actions;
-    private final LinearLayout top,bottom,cards,gridPages;
+    private final LinearLayout top,bottom,cards,gridPages,footer;
     private final HorizontalScrollView carousel;
     private final GridPager gridPager;
     private final FrameLayout playerControls,settingsLayer,lowerApp,pairToolbar;
@@ -43,7 +43,7 @@ public final class SpacePanel extends FrameLayout {
 
         gridPager=new GridPager(context);gridPager.setHorizontalScrollBarEnabled(false);gridPager.setFillViewport(true);gridPager.setClipToPadding(false);
         gridPages=row();gridPager.addView(gridPages,new HorizontalScrollView.LayoutParams(-2,-1));bottom.addView(gridPager,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout footer=row();footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer=row();footer.setGravity(Gravity.CENTER_VERTICAL);
         TextView close=SpaceStyle.button(context,overlay?"收起":"关闭");close.setContentDescription(overlay?"收起，等待下次半展开":"关闭界面");catalogBack=close;close.setOnClickListener(v->{if(host!=null || gameHost!=null)showRuntime();else actions.close();});footer.addView(close,new LinearLayout.LayoutParams(dp(66),dp(48)));
         videoTab=SpaceStyle.button(context,"视频");gameTab=SpaceStyle.button(context,"游戏");
         videoTab.setOnClickListener(v->showCatalog("视频"));gameTab.setOnClickListener(v->showCatalog("游戏"));
@@ -59,11 +59,13 @@ public final class SpacePanel extends FrameLayout {
         settingsLayer=new FrameLayout(context);settingsLayer.setVisibility(GONE);addView(settingsLayer,new FrameLayout.LayoutParams(-1,-2));
         AppCatalog.load(context,result->{if(disposed)return;catalogLoaded=true;allApps.clear();allApps.addAll(result);filterApps();refreshCards();refreshGrid();});
         setOnApplyWindowInsetsListener((v,insets)->{Insets cutout=insets.getInsets(WindowInsets.Type.displayCutout());insetTop=cutout.top;insetBottom=cutout.bottom;arrange(getWidth(),getHeight());return insets;});
+        RootAccess.attach(this);
     }
     public void dispose(){dispose(null);}
     public void dispose(Runnable completion){
         if(completion!=null){if(disposalFinished){post(completion);return;}disposalCallbacks.add(completion);}
         if(disposed)return;disposed=true;top.animate().cancel();pairToolbar.animate().cancel();settingsLayer.removeAllViews();settingsPanel=null;
+        RootAccess.detach(this);
         pendingReleases=(host!=null?1:0)+(gameHost!=null?1:0);
         if(pendingReleases==0)finishDisposal();else{
             if(host!=null)host.dispose(this::hostReleased);
@@ -99,6 +101,19 @@ public final class SpacePanel extends FrameLayout {
     }
     public void refreshRecents(){refreshCards();refreshGrid();refreshSettings();}
     public void refreshSettings(){if(settingsPanel!=null)settingsPanel.refresh();}
+    void backendChanged(){
+        if(disposed)return;
+        pairMode=false;sidebarExpanded=false;
+        if(host!=null || gameHost!=null){
+            closeUpper();closeGame();
+            playerControls.removeAllViews();playerControls.setVisibility(GONE);
+            pairToolbar.removeAllViews();pairToolbar.setVisibility(GONE);
+            bottom.setBackground(null);bottom.setVisibility(VISIBLE);
+            catalogBack.setText("收起");catalogBack.setContentDescription("关闭界面");
+            arrange(getWidth(),getHeight());refreshCards();refreshGrid();
+        }
+        refreshSettings();
+    }
     public void showSettings(){
         if(disposed || settingsPanel!=null)return;
         settingsPanel=new SettingsPanel(getContext(),actions,this::hideSettings,rotationButton());settingsPanel.fold(angle,sensorAvailable);
@@ -123,11 +138,31 @@ public final class SpacePanel extends FrameLayout {
                 insetTop, insetBottom, host != null, sidebarExpanded);
         place(top, bounds, 0);
         place(bottom, bounds, 4);
+        fitFooter(bounds[6]);
         place(playerControls, bounds, 4);
         place(settingsLayer, bounds, 4);
         place(lowerApp, bounds, 8);
         place(pairToolbar, bounds, 12);
         if(lastWidth!=w || lastHeight!=h){lastWidth=w;lastHeight=h;post(()->{if(!disposed){refreshCards();refreshGrid();}});}
+    }
+    // The Find N2 cover display has about 340 dp inside the directory margins.
+    // Give every action a share of the available width before laying out the pager.
+    private void fitFooter(int available){
+        boolean compact=available<dp(448);
+        boolean showPage=available>=dp(380);
+        pageMarker.setVisibility(showPage?VISIBLE:GONE);
+        int[] wide={66,58,58,58,58,0,76};
+        for(int i=0;i<wide.length;i++){
+            View child=footer.getChildAt(i);
+            LinearLayout.LayoutParams params=(LinearLayout.LayoutParams)child.getLayoutParams();
+            boolean marker=child==pageMarker;
+            int width=compact?0:dp(wide[i]);
+            float weight=compact?(marker?.7f:1f):(marker?1f:0f);
+            int gap=i==0 || marker?0:dp(compact?4:6);
+            if(params.width==width && params.weight==weight && params.leftMargin==gap)continue;
+            params.width=width;params.weight=weight;params.leftMargin=gap;
+            child.setLayoutParams(params);
+        }
     }
     private void refreshCards(){
         if(disposed)return;cards.removeAllViews();int width=Math.max(dp(200),getWidth()-dp(68));
@@ -188,6 +223,14 @@ public final class SpacePanel extends FrameLayout {
     /** Execute the Rust plan. Only an explicit pair request reads the saved app choices. */
     private void applyEvent(int event, AppCatalog.App selected) {
         if (disposed) return;
+        if(HostBinding.draining() || RootAccess.requesting()){
+            if(event!=AUTOMATIC)Toast.makeText(getContext(),"正在切换授权方式，请稍候",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if(RootAccess.selected(getContext()) && !RootAccess.ready()){
+            if(event!=AUTOMATIC)showSettings();
+            return;
+        }
         AppCatalog.App video = null, game = null;
         if (event == START_PAIR) {
             video = AppCatalog.preferred(getContext(), allApps, VIDEO);
