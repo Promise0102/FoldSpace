@@ -15,6 +15,7 @@ public final class FoldPolicy {
         }
         public boolean advance(long now) { return PostureNative.foldStep(state, now, false, 0); }
         public boolean hovering() { return state[0] != 0; }
+        boolean pending() { return state[1] >= 0; }
         public long delay(long now) { return PostureNative.foldDelay(state[1], now); }
         public void reset() { state[0] = 0; state[1] = -1; }
     }

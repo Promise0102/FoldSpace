@@ -4,13 +4,22 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.os.IBinder;
 import java.util.HashSet;
 import rikka.shizuku.Shizuku;
 
 /** Pin each probe/display to its original transport until its RELEASE has completed. */
 final class HostBinding {
     private static final HashSet<HostBinding> active = new HashSet<>();
+    private static final HashSet<Runnable> observers = new HashSet<>();
+    static void observe(Runnable callback) { observers.add(callback); }
+    static void forget(Runnable callback) { observers.remove(callback); }
+    static void notifyState() {
+        for (Runnable callback : new HashSet<>(observers)) callback.run();
+    }
     private final Shizuku.UserServiceArgs args;
+    private static SharedShizuku shared;
+    private SharedShizuku connectionGroup;
     final boolean root;
     private boolean retiring;
 
@@ -27,6 +36,11 @@ final class HostBinding {
         for (HostBinding binding : active) if (binding.retiring) return true;
         return false;
     }
+    static boolean available(Context c) {
+        if (RootAccess.selected(c)) return RootAccess.ready();
+        try { return Shizuku.pingBinder(); }
+        catch (RuntimeException error) { return false; }
+    }
     boolean online() { return !draining() && (root ? RootAccess.ready() : Shizuku.pingBinder()); }
     boolean granted() { return root || Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED; }
     void bind(ServiceConnection connection) {
@@ -34,9 +48,13 @@ final class HostBinding {
         active.add(this);
         try {
             if (root) RootAccess.bind(connection);
-            else Shizuku.bindUserService(args, connection);
+            else {
+                if (shared == null) shared = new SharedShizuku(args);
+                connectionGroup = shared;
+                connectionGroup.add(connection);
+            }
         } catch (RuntimeException error) {
-            active.remove(this);
+            unbind(connection);
             throw error;
         }
     }
@@ -44,7 +62,54 @@ final class HostBinding {
         if (!active.remove(this)) return;
         try {
             if (root) RootAccess.unbind(connection);
-            else Shizuku.unbindUserService(args, connection, false);
+            else if (connectionGroup != null) connectionGroup.remove(connection);
         } catch (RuntimeException e) { android.util.Log.w("FoldSpace","Host unbind",e); }
+        if (retiring && !draining()) notifyState();
+    }
+
+    // In the bundled Shizuku API, unbindUserService(...,false) clears *all*
+    // connections for a service tag. Only the final client may unbind the tag.
+    private static final class SharedShizuku implements ServiceConnection {
+        private final HashSet<ServiceConnection> clients = new HashSet<>();
+        private final Shizuku.UserServiceArgs args;
+        private IBinder service;
+        private ComponentName component;
+
+        SharedShizuku(Shizuku.UserServiceArgs args) { this.args = args; }
+        void add(ServiceConnection client) {
+            if (!clients.add(client)) return;
+            if (clients.size() == 1) Shizuku.bindUserService(args, this);
+            else if (service != null) {
+                if (service.isBinderAlive()) client.onServiceConnected(component, service);
+                else onServiceDisconnected(component);
+            }
+        }
+        void remove(ServiceConnection client) {
+            if (!clients.remove(client) || !clients.isEmpty() || shared != this) return;
+            shared = null;
+            service = null;
+            Shizuku.unbindUserService(args, this, false);
+        }
+        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            if (shared != this || service == binder && binder != null) return;
+            if (service != null || binder == null || !binder.isBinderAlive()) {
+                onServiceDisconnected(name);
+                return;
+            }
+            component = name;
+            service = binder;
+            for (ServiceConnection client : new HashSet<>(clients))
+                if (clients.contains(client)) client.onServiceConnected(name, binder);
+        }
+        @Override public void onServiceDisconnected(ComponentName name) {
+            if (shared != this) return;
+            shared = null;
+            service = null;
+            HashSet<ServiceConnection> old = new HashSet<>(clients);
+            clients.clear();
+            for (ServiceConnection client : old) client.onServiceDisconnected(name);
+        }
+        @Override public void onNullBinding(ComponentName name) { onServiceDisconnected(name); }
+        @Override public void onBindingDied(ComponentName name) { onServiceDisconnected(name); }
     }
 }

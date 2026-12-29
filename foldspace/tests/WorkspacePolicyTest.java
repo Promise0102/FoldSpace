@@ -9,6 +9,11 @@ public final class WorkspacePolicyTest {
     public static void main(String[] args){
         check(WorkspacePolicy.category("com.ss.android.ugc.aweme","抖音",false,false).equals("视频"));
         check(WorkspacePolicy.category("tv.danmaku.bili","哔哩哔哩",false,false).equals("视频"));
+        check(WorkspacePolicy.category("tv.danmaku.bili","B站",false,false).equals(VIDEO));
+        check(WorkspacePolicy.category("com.tencent.qqlive","WeTV",false,false).equals(VIDEO));
+        check(WorkspacePolicy.category("org.videolan.vlc","VLC",false,false).equals(VIDEO));
+        check(WorkspaceNative.nextVideo(new int[]{GAME_KIND,VIDEO_KIND,GAME_KIND},1,1)==-1);
+        check(WorkspaceNative.nextVideo(new int[]{GAME_KIND,VIDEO_KIND,VIDEO_KIND},Integer.MIN_VALUE,-1)==2);
         check(WorkspacePolicy.category("com.tencent.tmgp.sgame","王者荣耀",false,false).equals("游戏"));
         check(WorkspacePolicy.category("com.mihoyo.GenshinImpact","原神",false,false).equals("游戏"));
         check(WorkspacePolicy.category("unknown.game","New Game",false,true).equals("游戏"));

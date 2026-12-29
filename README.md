@@ -1,64 +1,129 @@
-# FoldSpace · 折境空间
+<p align="center">
+  <img src="docs/images/foldspace.png" width="100%" alt="FoldSpace 折境空间 · 上屏看视频，下屏操控或玩游戏">
+</p>
 
-折叠屏半展开时，在上半屏运行视频、下半屏运行游戏，提供按需双开、四宫格目录与视频手势控制的独立 Android 实验应用。
+<p align="center">
+  <strong>Android 11+</strong>　·　Shizuku　·　无需 Root
+</p>
 
-**[v0.7.1 正式版 · 可选 Root 授权](https://github.com/Promise0102/FoldSpace/releases/tag/v0.7.1)** · [下载签名 APK](https://github.com/Promise0102/FoldSpace/releases/download/v0.7.1/foldspace-0.7.1-signed.apk) · [SHA-256 校验文件](https://github.com/Promise0102/FoldSpace/releases/download/v0.7.1/SHA256SUMS)
+<p align="center">
+  <a href="https://github.com/Promise0102/FoldSpace/releases/download/v0.7.2/foldspace-0.7.2-signed.apk"><img src="docs/images/download.png" width="224" alt="下载折境空间 v0.7.2 签名 APK"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Promise0102/FoldSpace/releases/tag/v0.7.2">发布说明</a> · <a href="https://github.com/Promise0102/FoldSpace/releases/download/v0.7.2/SHA256SUMS">校验文件</a> · <a href="docs/CHANGELOG.md">更新记录</a> · <a href="https://github.com/Promise0102/FoldSpace/issues">反馈问题</a>
+</p>
+
+把手机折到 **110°–140°**，保持 **3 秒**。开启自动悬停后，**FoldSpace 折境空间**会尝试把当前视频移到上半屏。刷抖音时，在下半屏上下滑动就能换视频，手指不会挡住画面。想边看边玩，点「游戏双开」选一款游戏。
 
 > [!IMPORTANT]
-> **作者使用的 OPPO Find N2 没有 Root。** 新增的 Root 模式属于实验功能，尚未在已 Root 的手机上验证实际授权、分区运行和触控。默认仍使用 Shizuku，无需 Root。
+> **作者的 OPPO Find N2 没有 Root。** v0.7.2 已通过桌面和 Android 模拟测试，尚未在真机上运行。Root 模式为实验功能，实际授权和分区触控仍待验证。[查看测试范围](docs/VALIDATION.md)
 
-包名 `com.mkf.foldspace`。本版还修复了 Find N2 外屏上「设置」按钮显示不全的问题。
+## 界面预览
 
-> 抖音在全屏与上半屏之间切换后，同一条视频仍可能从头播放。此次重写沿用了原有的进度恢复策略。
+<p align="center">
+  <a href="docs/images/inner-home.png"><img src="docs/images/inner-home.png" width="49%" alt="内屏应用目录，上方是常用应用，下方是视频四宫格"></a>
+  <a href="docs/images/inner-settings.png"><img src="docs/images/inner-settings.png" width="49%" alt="内屏双列设置，左侧是悬停角度与权限，右侧是授权方式和操作选项"></a>
+</p>
 
-## 功能
+<p align="center"><strong>应用目录</strong>　·　<strong>双列设置</strong><br><sub>Android 14 模拟界面与占位图标，点图可放大。</sub></p>
 
-- 铰链角度处于 **110°–140°（含边界）连续 3 秒**时自动进入；范围外连续 3 秒自动退出。跨越边界重新计时。
-- 自动进入时优先接入物理屏幕上的前台应用，退出时尝试将任务放回主屏后台，避免将视频或游戏置前；桌面、系统界面及本应用显示视频目录。
-- 应用目录新增视频、游戏两个分区，按系统游戏分类／游戏标记及常见平台识别，每页 2×2 卡片，左右翻页。
-- 普通点击仅打开所选应用，视频在上半区、游戏在下半区；单开时更换分类会收起另一应用。
-- 点击“双开”或播放页“游戏双开”后进入组合模式，分别向对应分区传递多指触摸与返回；组合模式中更换一边会保留另一边。
-- 保存的搭配仅在点击“双开”时选用。自动悬停只接入当前前台应用，忽略旧版默认开启的双开设置，不会额外启动记住的应用。
-- 半展开只进入悬停界面，不自动请求横屏；目录、播放页、双开工具栏和设置页均有“横屏”按键，横屏按钮采用阅读页的 Activity 方向方式：悬停时保留现有界面，由独立全屏页持有方向请求；旋转确认前显示“旋转中”，按原生模式和旋转值确认物理屏幕横向稳定后显示“还原”，超时则提示并撤回。再点“还原”或退出时结束请求，不记住上次方向。
-- 展开或收起时先完成后台任务归还，再结束手动方向页并移除悬停窗口；不主动启动桌面或把本应用切到前台。
-- 双开／游戏页工具改为右边缘竖向手柄，点击展开可滚动的侧边栏，支持返回、目录、单屏、横屏与设置，点击顶部箭头收起。
-- 上半区左右滑动切换视频应用，每次手势最多切换一个，带定向滑出／淡入动画；上下滑动和多指触摸保留给目标应用。下半区游戏不随视频切换重建。
-- 本应用按钮、应用卡片、权限入口和开关使用液态玻璃风格，复用 [AndroidLiquidGlassView](https://github.com/QmDeve/AndroidLiquidGlassView) 的 MIT 开源 AGSL 着色器，加入背景采样、折射色散、光泽边缘及按压回弹。
-- Android 13 及以上不再申请通知权限，自动悬停监测的常驻通知不显示在通知栏；系统后台活动列表仍可显示前台服务。
-- 未开启游戏时，视频应用下半屏为无中央文字的手势触控区；抖音可通过下半屏上下滑动切换视频。已删除独立进度条和校准入口。
-- 设置入口统一位于下半屏右侧，以同风格的半透明圆角面板打开二级设置，不重建上方应用窗口。
-- 上半屏进入应用、切换应用和返回目录时使用淡入与轻微位移；下半屏控制区保持位置。
-- 沉浸全屏显示，支持系统边缘手势临时唤出系统栏。
+<details>
+<summary>查看外屏布局、手势和玻璃效果设置</summary>
 
-这是独立实现，不包含 OPPO 官方软件的代码或资源，也不修改抖音、哔哩哔哩等目标应用。没有实现视频与评论的原生上下屏重排。
+<p align="center">
+  <a href="docs/images/cover-home.png"><img src="docs/images/cover-home.png" width="37%" alt="外屏应用目录与底栏"></a>
+  <a href="docs/images/controls.png"><img src="docs/images/controls.png" width="37%" alt="设置中的上屏横滑切应用和轻量玻璃开关"></a>
+</p>
 
-## 安装与使用
+</details>
 
-1. 从 [v0.7.1 发布页](https://github.com/Promise0102/FoldSpace/releases/tag/v0.7.1) 下载并安装 `foldspace-0.7.1-signed.apk`。可直接覆盖本仓库发布的 0.7.0。更新后打开一次折境空间。
-2. 默认安装并启动 [Shizuku](https://shizuku.rikka.app/)，授权折境空间。已取得 Root 的设备也可以选择下方的 Root 模式。
-3. 打开折境空间，在设置中开启自动悬停并允许悬浮窗。
-4. 在正在使用的应用中，将手机保持在 110°–140°约 3 秒，等待自动接入上半屏；完全展开等范围外位置保持 3 秒退出。
+## 开始使用
 
-也可以在折境空间四宫格中选择视频或游戏，或点击“双开”启动默认组合。双开右边缘“‹”手柄展开侧边栏，可切换视频／游戏目录、手动横屏、分别返回、恢复视频单屏或打开设置。上半区左滑切到下一个视频应用、右滑切到上一个，依照视频目录顺序循环。目录和设置覆盖下半区时，不移除游戏或上方视频的显示会话。单屏触控区“返回”轻点向上方应用发送返回，长按回到视频目录；“游戏双开”进入游戏选择。使用设置页返回按钮或系统返回关闭二级设置。视频进度如需操作，可直接使用上方应用自身提供的控件。
+1. **安装应用。** 下载 [v0.7.2 签名 APK](https://github.com/Promise0102/FoldSpace/releases/download/v0.7.2/foldspace-0.7.2-signed.apk)。从本仓库的 0.7.1 升级可直接覆盖安装，更新后打开一次折境空间。
+2. **连接 Shizuku。** 安装并启动 [Shizuku](https://shizuku.rikka.app/)，回到「折境空间 → 设置 → 授权方式」完成授权。此时就可以从四宫格手动打开应用。
+3. **开启自动悬停。** 在设置中打开「自动悬停」，允许悬浮窗。保持亮屏解锁，回到桌面或打开想看的视频，再折起手机。
 
-### 可选 Root 模式
+| 手机姿态 | 折境空间的动作 |
+| --- | --- |
+| **110°–140°**，连续 **3 秒** | 尝试接入前台应用。视频在上，游戏在下。从桌面进入时显示应用目录。 |
+| 离开该范围，连续 **3 秒** | 收起悬停界面，尝试将分区中的应用放回主屏后台。 |
+| 中途跨过角度边界，或熄屏后解锁 | 重新计时。熄屏期间暂停监测。 |
 
-仅支持已配置超级用户管理器且可使用 `su` 的 Android 主用户。折境空间不会给手机获取 Root。超级用户权限范围很大，请只向可信安装包授权。
+自动悬停需要系统提供铰链角度传感器。设备没有这项传感器时，仍可手动使用目录。自动进入不会额外启动上次搭配的游戏。
 
-1. 打开 **设置 → 授权方式 → Root**，点击 **授权并使用 Root**，在超级用户管理器中确认。切换成功后收起当前分区，可重新选择应用。未通过授权或服务校验时保持原方式。
-2. 显示 **Root · 已连接** 后，可直接使用分区和手势，无需运行 Shizuku。自动悬停仍需悬浮窗权限和铰链传感器。连接在界面、监测或分区仍使用时保留。
-3. 服务断开或应用进程重启后，设置保留上次选择。请点击 **重新连接 Root**。后台监测不发起超级用户授权，未连接时只显示目录。
-4. 在同一处选择 **Shizuku → 切换到 Shizuku**，可在收起分区后断开 Root 服务。若需撤销超级用户管理器记住的授权，请在管理器中另行撤销。
+<details>
+<summary><strong>已 Root 的设备</strong> · 使用独立授权方式</summary>
 
-## Rust 与 Android 分工
+仅适用于已有超级用户管理器、可使用 `su` 的 Android 主用户。折境空间不会为手机获取 Root。超级用户权限范围很大，请只向可信安装包授权。
 
-业务代码位于 [foldspace/rust/src](foldspace/rust/src)。Rust 负责授权界面状态、悬停状态、应用选择、上下分区布局、滑动手势、横屏确认、显示会话、后台归还和渲染参数。Java 负责 Activity、Service、View、传感器回调、系统权限、Binder、Shizuku 和 libsu 调用。液态玻璃仍使用原 AGSL 着色器。每个进程加载自己的 `libfoldspace.so`。模块与测试说明见 [Rust 实现](docs/RUST.md)。
+1. 进入「设置 → 授权方式 → Root」，点「授权并使用 Root」，在超级用户管理器中确认。浏览选项或在后台监测时不会发起请求。
+2. 显示「Root · 已连接」后，无需启动 Shizuku。切换成功会收起原分区，失败则保留原方式。自动悬停仍需悬浮窗权限和铰链传感器。
+3. 服务断开或进程重启后，点「重新连接 Root」。也可以选择「Shizuku → 切换到 Shizuku」。若要撤销系统记住的授权，请在超级用户管理器中操作。
 
-## 构建
+</details>
 
-Windows + PowerShell 7、JDK 17 或更高版本、Rust 1.90 或更高版本和 Cargo。Android SDK 需要 Build Tools **36.0.0**、Android **API 37** 平台及 NDK **28.2.13676358**。脚本兼容平台目录 `android-37` 和 `android-37.0`，无需 Gradle。
+## 手势和双开
 
-设置 `JAVA_HOME` 和 `ANDROID_HOME`（或 `ANDROID_SDK_ROOT`）。使用 rustup 的机器先安装四个交叉编译目标，已有目标可跳过第一行。首次构建需要 Cargo 下载锁定的依赖，已有缓存可使用离线模式。
+| 想做什么 | 怎么操作 |
+| --- | --- |
+| 换一条视频 | 单开视频时，在下半屏上下滑动。轻点和滑动都会传给上方应用。 |
+| 换一个视频应用 | 在上半屏左滑到下一个，右滑到上一个。每次手势只切换一个应用。 |
+| 回到目录 | 单开视频时长按「返回」。轻点「返回」会让上方应用返回上一级。 |
+| 上屏视频、下屏游戏 | 在播放页点「游戏双开」选游戏，或在目录点「双开」使用最近搭配。普通点击只打开所选应用。 |
+| 只保留视频 | 点右侧边缘的 **‹** 展开侧栏，选择「单屏」。也可以分别操作「上返回」和「下返回」。 |
+| 切换横屏 | 点「横屏」，再点「还原」或退出。不会修改系统自动旋转开关。 |
+
+「双开」指两个不同应用同时运行，不复制账号或应用数据。折境空间独立运行，不修改 OPPO 系统组件或第三方应用。下半屏可用于触控或运行游戏，暂不支持单独显示评论区。
+
+## v0.7.2 有什么变化
+
+**两个新开关**都在设置页，修改后直接生效。
+
+| 选项 | 默认 | 适用场景 |
+| --- | --- | --- |
+| 上屏横滑切应用 | 开 | 经常拖动进度条或翻图集时可以关闭，让上方应用直接接收左右滑动。下屏换视频不受影响。 |
+| 轻量玻璃 | 关 | 保留深蓝渐变与高光，关闭实时折射和游戏背景取样。系统省电模式会临时开启，退出后恢复个人选择。 |
+
+- **目录按需加载。** 只创建当前页和相邻页，视频、游戏分别保留页码。用 48 个模拟应用测试，首屏网格视图从 157 个降至 27 个。
+- **双开共用连接。** 更换视频时保留下方游戏的 Shizuku 连接。打开目录或设置后，点击由当前面板接收，避免误触下方游戏。
+- **后台减少重复工作。** 主界面和悬停服务共用铰链监听。移除每秒授权轮询和持续写入的角度、分区诊断文件。
+
+[完整更新记录](docs/CHANGELOG.md) · [测试方法与结果](docs/VALIDATION.md) · [对比 v0.7.1](https://github.com/Promise0102/FoldSpace/compare/v0.7.1...v0.7.2)
+
+## 常见问题
+
+**为什么抖音切屏后又从头播放？**
+
+应用可能在显示区域或窗口尺寸变化后重建页面。折境空间会尝试恢复可用的播放进度，但无法保证续播。触控后会停止后续恢复尝试。
+
+**为什么有些游戏暂停，或者视频黑屏？**
+
+部分应用限制辅助显示、失去焦点时暂停，或独占音频。受保护的视频也可能黑屏。遇到兼容问题时，可先单独打开该应用测试。
+
+**点应用后进入授权页怎么办？**
+
+先检查所选授权方式是否已连接。Shizuku 停止后需要重新启动。Root 服务断开时要手动重连。连接超时后可点按错误提示重试。
+
+提交 [Issue](https://github.com/Promise0102/FoldSpace/issues/new) 时，请附上机型、系统版本、授权方式、目标应用版本和复现步骤。截图请遮挡通知、账号等个人信息。
+
+<details>
+<summary><strong>权限与本地数据</strong></summary>
+
+- 悬浮窗用于显示半展开界面。自动监测使用前台服务，不申请通知展示权限。系统仍可能显示前台服务提示。
+- Shizuku 或 Root 服务用于读取前台任务、创建临时显示区、移动应用、传递触控及读取可用的播放状态。部分系统限制后台归还操作，退出时可能短暂切换前台。
+- 应用不申请联网权限。最近使用、应用搭配和设置均保存在本机。玻璃效果使用的游戏缩略图只保留在内存中。旧版本留下的诊断文件不会自动删除。
+
+</details>
+
+## 开发与构建
+
+[Rust 核心](docs/RUST.md) 负责折叠计时、应用配对、手势和分区状态。Java 负责 Android 界面、传感器、Binder、Shizuku 和 libsu。液态玻璃使用 AGSL 着色器。
+
+<details>
+<summary><strong>在 Windows 上构建 APK</strong> · PowerShell 7，无需 Gradle</summary>
+
+准备 JDK 17+、Rust 1.90+ 和 Cargo。Android SDK 需要 API 37、Build Tools 36.0.0 和 NDK 28.2.13676358。设置 `JAVA_HOME` 和 `ANDROID_HOME` 或 `ANDROID_SDK_ROOT`，在仓库根目录运行以下命令。
 
 ```powershell
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
@@ -66,35 +131,26 @@ pwsh -File ./scripts/Test-FoldSpaceControls.ps1
 pwsh -File ./scripts/Build-FoldSpace.ps1
 ```
 
-构建时核对 `foldspace/libs/dependencies.json` 中固定的依赖哈希。首次本地构建会在忽略提交的 `signing/` 中生成自己的签名密钥，APK 输出到 `output/`。请妥善保留密钥；自行生成的签名不能直接覆盖 Releases 中使用其他证书签名的安装包。
+构建脚本校验[固定依赖](foldspace/libs/dependencies.json)，首次构建在 `signing/` 生成本地密钥，输出到 `output/`。请妥善保留自己的密钥。自行签名的包无法覆盖使用不同证书的正式发布包。
 
-已有同名安装包时脚本拒绝覆盖。需要在其他目录构建可使用：
+默认拒绝覆盖同名输出。用 `-OutputDirectory ./build-output` 可更换目录。可通过 `-BuildToolsVersion`、`-AndroidPlatform` 和 `-Ndk` 指定工具链。版本号须与 AndroidManifest.xml 和 Cargo.toml 一致。
+
+</details>
+
+<details>
+<summary><strong>校验下载的安装包</strong></summary>
+
+包名为 `com.mkf.foldspace`，版本码为 `16`。同一安装包支持 arm64-v8a、armeabi-v7a、x86_64 和 x86。在下载目录执行以下命令，将结果与 [SHA256SUMS](https://github.com/Promise0102/FoldSpace/releases/download/v0.7.2/SHA256SUMS) 中的值比较。
 
 ```powershell
-pwsh -File ./scripts/Build-FoldSpace.ps1 -OutputDirectory ./build-output
+Get-FileHash ./foldspace-0.7.2-signed.apk -Algorithm SHA256
 ```
 
-可通过 `-BuildToolsVersion`、`-AndroidPlatform` 参数指定 SDK 版本，使用 `-Ndk` 或 `ANDROID_NDK_HOME` 指定 NDK 根目录。`-Version` 必须与 AndroidManifest.xml 和 Cargo.toml 一致。
+</details>
 
-## 验证与限制
+---
 
-0.7.1 已通过 28 个 Rust 单测、15 组桌面 JNI 测试和 28 个模拟授权场景。APK 构建检查每个 ABI 的 JNI 导出、ELF 架构和 16 KiB 段对齐，并校验 libsu 引导包、APK 签名和 ZIP 对齐。
-
-早期 Java 版本在 OPPO Find N2 / Android 16 / ColorOS 16.0.5 上确认过上半屏显示抖音、视频目录、自动进入与退出、现有任务移动。进度接续测试未通过。详见 [验证记录](docs/VALIDATION.md) 和 [更新记录](docs/CHANGELOG.md)。
-
-0.7.1 在 Find N2 外屏已验证覆盖升级、默认选项、Root 预览与自动监测服务恢复。Root 与 Shizuku 服务加载、铰链识别、后台归还、贴边侧栏、手动横屏、双开及触控均待真机验证。部分游戏可能拒绝辅助显示、失焦暂停或抢占音频焦点，受保护视频可能黑屏。双开指两个不同应用同时显示，不复制账号或同一应用的数据。
-
-后台归还使用系统任务容器事务，部分系统可能限制相关接口；失败时会在移除临时显示区后尝试将任务置后，此回退仍可能出现短暂前台变化。
-
-目标应用可能在显示区、屏幕尺寸或其他配置变化时重建页面。两种授权方式都无法保证目标应用保留播放状态，也不能让未提供进度的内容自动支持跳转。
-
-## 权限与数据
-
-- 悬浮窗用于半展开界面，前台服务用于持续监听铰链传感器；仍按 Android 要求提供服务通知对象，但不申请通知展示权限。Android 12 及以下仍可能显示服务通知。
-- Shizuku 和 Root 共用分区服务代码，创建临时显示区、移动应用任务、读取前台任务和可用的播放状态，向目标应用传递触摸、返回和进度操作。手动横屏由点击触发的 Activity 方向请求完成。只有使用 shell 身份时才尝试清理 0.5.0 遗留恢复日志。
-- 应用不申请联网权限。最近使用、搭配选择与设置保存在本地；技术诊断仅保存在应用自己的外部文件目录。
-- 仓库不包含签名私钥、设备日志、用户截图、原始厂商 APK 或反编译产物。
-
-## 许可证
-
-本项目采用 [MIT 许可证](LICENSE)，版权署名为 Promise0102。第三方依赖保留各自许可证，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+<p align="center">
+  <a href="docs/RUST.md">Rust 实现</a>　·　<a href="docs/VALIDATION.md">验证记录</a>　·　<a href="THIRD_PARTY_NOTICES.md">第三方许可</a>　·　<a href="LICENSE">MIT License</a>
+  <br><sub>FoldSpace · 折境空间　© 2026 Promise0102</sub>
+</p>

@@ -12,7 +12,8 @@ public final class OverlayNativeTest {
         expect(PROBE, a.dispatch(ENTER, true));
         expect(CANCEL_PROBE, a.dispatch(SLEEP, false));
         expect(NONE, a.dispatch(PROBED, true));
-        expect(PROBE, a.dispatch(UNLOCK, true));
+        expect(NONE, a.dispatch(UNLOCK, true));
+        expect(PROBE, a.dispatch(ENTER, true)); // a full fresh dwell after wake
         expect(SHOW, a.dispatch(PROBED, true));
         expect(RETIRE, a.dispatch(SUPPRESS, false));
         expect(NONE, a.dispatch(RETIRED, true));

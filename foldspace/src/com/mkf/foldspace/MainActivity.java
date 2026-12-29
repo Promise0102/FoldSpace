@@ -12,6 +12,15 @@ import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
     static boolean visible;
+    private static String pendingSettings;
+    // Only a one-time request made by our own overlay can trigger a settings
+    // side effect. Launcher intents may still deep-link to the read-only page.
+    static Intent settingsIntent(Context c,String action){
+        pendingSettings=java.util.UUID.randomUUID().toString();
+        return new Intent(c,MainActivity.class).putExtra("settings",true)
+                .putExtra("settings_action",action).putExtra("settings_request",pendingSettings)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    }
     private SpacePanel panel;
     private FoldMonitor monitor;
     private boolean awaitingOverlay;
@@ -33,7 +42,6 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();visible=true;HoverService.suppressCurrent();monitor.start();panel.refreshRecents();panel.post(()->ImmersiveMode.apply(getWindow()));
         updateMonitor(false);
-        panel.refreshSettings();
     }
     @Override protected void onPause(){visible=false;monitor.stop();panel.suspendRotation();super.onPause();}
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)ImmersiveMode.apply(getWindow());}
@@ -41,7 +49,12 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);applySettingsIntent();}
     @Override public void onBackPressed(){if(!panel.hideSettings())super.onBackPressed();}
     private void applySettingsIntent(){
-        Intent intent=getIntent();String action=intent.getStringExtra("settings_action");
+        Intent intent=getIntent();String action=null;
+        if(pendingSettings!=null && pendingSettings.equals(intent.getStringExtra("settings_request"))){
+            pendingSettings=null;
+            action=intent.getStringExtra("settings_action");
+        }
+        intent.removeExtra("settings_request");
         if(intent.getBooleanExtra("settings",false) || action!=null){panel.showSettings();intent.removeExtra("settings");intent.removeExtra("settings_action");}
         if("overlay".equals(action))openOverlayPermission();else if("shizuku".equals(action))openShizuku();else if("restart".equals(action)){stopService(new Intent(this,HoverService.class));requestAuto();}
     }
@@ -68,6 +81,7 @@ public final class MainActivity extends Activity {
         awaitingOverlay = action == ClientNative.ASK_OVERLAY;
         switch (action) {
             case ClientNative.RESUME:
+                if(HoverService.running())break;
                 try { startForegroundService(new Intent(this,HoverService.class)); }
                 catch (RuntimeException e) { android.util.Log.w("FoldSpace","Resume monitor unavailable",e); }
                 break;

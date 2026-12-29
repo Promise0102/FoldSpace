@@ -70,6 +70,46 @@ public class Check {
         HostBinding original = new HostBinding(c);
         Client a = new Client(), b = new Client();
         switch (t) {
+            case "sharedShizuku": {
+                HostBinding game=new HostBinding(c);
+                original.bind(a);game.bind(b);
+                ok(Shizuku.binds==1 && a.binder==b.binder,"different service instances");
+                original.unbind(a);
+                ok(Shizuku.unbinds==0 && b.lost==0,"ended the game on video switch");
+                Shizuku.callback.onServiceDisconnected(null);
+                ok(a.lost==0 && b.lost==1,"wrong death notification");
+                game.unbind(b);
+                break;
+            }
+            case "lateShizuku": {
+                Shizuku.deferred=true;
+                HostBinding game=new HostBinding(c);
+                original.bind(a);game.bind(b);
+                original.unbind(a);
+                ServiceConnection old=Shizuku.callback;
+                Binder service=new Binder();
+                old.onServiceConnected(null,service);
+                old.onServiceConnected(null,service);
+                ok(a.calls==0 && b.calls==1 && Shizuku.binds==1,"late bind or duplicate");
+                game.unbind(b);
+                ok(Shizuku.unbinds==1,"missed final unbind");
+                Shizuku.deferred=false;
+                HostBinding next=new HostBinding(c);
+                next.bind(a);
+                old.onServiceDisconnected(null);
+                old.onServiceConnected(null,new Binder());
+                ok(a.calls==1 && a.lost==0 && b.calls==1,"stale callback");
+                next.unbind(a);
+                ok(Shizuku.unbinds==2,"wrong unbind count");
+                break;
+            }
+            case "preflight":
+                Shizuku.online=false;
+                ok(!HostBinding.available(c) && !original.online(),"offline service");
+                AppCatalog.mode=true;
+                Shizuku.online=true;
+                ok(!HostBinding.available(c) && Shell.builds==0,"must not request or fallback");
+                break;
             case "default":
                 RootAccess.monitor(true);
                 ok(original.online() && original.granted() && !original.root, "default");

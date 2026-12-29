@@ -106,6 +106,7 @@ impl Monitor {
             }
             Event::Sleep => {
                 self.asleep = true;
+                self.hovering = false;
                 return self.hide();
             }
             Event::Destroy => {
@@ -213,6 +214,17 @@ mod tests {
         assert_eq!(m.step(Event::Enter, true), Action::Probe);
         assert_eq!(m.step(Event::Probed, false), Action::None);
         assert_eq!(m.step(Event::Unlock, true), Action::Probe);
+    }
+
+    #[test]
+    fn wake_waits_for_fresh_dwell_instead_of_reusing_stale_angle() {
+        let mut m = Monitor::decode(0);
+        assert_eq!(m.step(Event::Enter, true), Action::Probe);
+        assert_eq!(m.step(Event::Probed, true), Action::Show);
+        assert_eq!(m.step(Event::Sleep, false), Action::Retire);
+        assert_eq!(m.step(Event::Unlock, true), Action::None);
+        assert_eq!(m.step(Event::Retired, true), Action::None);
+        assert_eq!(m.step(Event::Enter, true), Action::Probe);
     }
 
     #[test]

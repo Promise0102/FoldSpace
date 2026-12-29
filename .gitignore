@@ -16,6 +16,7 @@
 !/scripts/Resolve-AndroidTools.ps1
 !/scripts/Build-Rust.ps1
 !/scripts/Test-RustApk.ps1
+!/scripts/Test-FoldSpaceAndroid.ps1
 
 /foldspace/rust/target/
 

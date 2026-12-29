@@ -51,6 +51,7 @@ final class RootAccess {
         failure = "";
         Attempt a = new Attempt(context.getApplicationContext());
         attempt = a;
+        HostBinding.notifyState();
         MAIN.postDelayed(a.timeout, 35000);
         IO.execute(() -> {
             if (a.finished) return;
@@ -105,6 +106,7 @@ final class RootAccess {
         clients.clear();
         for (ServiceConnection client : lost) client.onServiceDisconnected(NAME);
         link.close();
+        HostBinding.notifyState();
     }
 
     private static void closeShell(Shell shell) {
@@ -156,6 +158,7 @@ final class RootAccess {
             shell = null;
             if (!success) {
                 if (link != null && link != pending) link.close();
+                HostBinding.notifyState();
                 return;
             }
             live = link;

@@ -3,8 +3,10 @@ import android.content.*;
 import android.os.*;
 public class Shizuku {
     public static volatile int binds, unbinds;
+    public static boolean deferred, online=true;
+    public static ServiceConnection callback;
     public static boolean pingBinder() {
-        return true;
+        return online;
     }
     public static int checkSelfPermission() {
         return 0;
@@ -28,7 +30,8 @@ public class Shizuku {
     }
     public static void bindUserService(UserServiceArgs args, ServiceConnection c) {
         binds++;
-        c.onServiceConnected(null, new Binder());
+        callback=c;
+        if(!deferred)c.onServiceConnected(null, new Binder());
     }
     public static void unbindUserService(UserServiceArgs args, ServiceConnection c, boolean stop) {
         unbinds++;

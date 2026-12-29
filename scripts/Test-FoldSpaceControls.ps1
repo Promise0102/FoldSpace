@@ -45,7 +45,8 @@ $cases = @(
     'default','granted','dual','toRoot','denied','nosu','wrongUid','wrongVersion','noCallback',
     'cancelBefore','cancelLate','timeout','retry','disconnect','idle','secondary','oldSession',
     'disconnectedReconnect','nullBinding','dead','launchFail','doubleCancel','queuedRetry',
-    'pendingRetry','earlyRetry','deniedRetry','duplicateConnection','leaveDuringPrompt'
+    'pendingRetry','earlyRetry','deniedRetry','duplicateConnection','leaveDuringPrompt',
+    'sharedShizuku','lateShizuku','preflight'
 )
 foreach ($case in $cases) {
     & "$javaBin\java.exe" -cp $fixtureStage com.mkf.foldspace.Check $case

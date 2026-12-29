@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Version = '0.7.1',
+    [string]$Version = '0.7.2',
     [string]$Ndk = $env:ANDROID_NDK_HOME,
     [string]$BuildToolsVersion = '36.0.0',
     [string]$AndroidPlatform,

@@ -15,79 +15,171 @@ public final class SettingsPanel extends LinearLayout {
     private final CompoundButton auto;
     private final TextView autoState,angleState,overlayState;
     private final TextView shizukuTab,rootTab,accessStatus,accessHint,accessButton;
+    private final CompoundButton swipeOption,glassOption;
+    private final TextView glassHint;
     private boolean previewRoot,previousMode;
     private final Actions actions;
     private final Handler main=new Handler(Looper.getMainLooper());
-    private boolean refreshing;
-    private final Runnable check=new Runnable(){public void run(){refresh();main.postDelayed(this,1000);}};
+    private boolean refreshing,hasSensor;
+    private final ScrollView scroll;
+    private final LinearLayout access;
+    private final LinearLayout content,primary,secondary;
+    private final LinearLayout autoCard,rule,permissions,options;
+    private final TextView restart,footnote;
+    private boolean wide;
+    private final Runnable check=()->{if(isAttachedToWindow())refresh();};
+    private final Runnable update=()->{main.removeCallbacks(check);main.post(check);};
+    private final Shizuku.OnBinderReceivedListener received=update::run;
+    private final Shizuku.OnBinderDeadListener dead=update::run;
+    private final Shizuku.OnRequestPermissionResultListener permission=(code,result)->update.run();
 
     public SettingsPanel(Context c,Actions actions,Runnable back,TextView rotateButton){
-        super(c);setOrientation(VERTICAL);setPadding(dp(16),dp(12),dp(16),dp(12));setBackground(SpaceStyle.glass(c,28,0xF02A3C60));setElevation(dp(4));
+        super(c);setOrientation(VERTICAL);setPadding(dp(14),dp(8),dp(14),dp(8));setBackground(SpaceStyle.glass(c,26,SpaceStyle.PANEL));setElevation(dp(4));
         setFocusableInTouchMode(true);setClickable(true);
         this.actions=actions;
         previousMode=RootAccess.selected(c);
         previewRoot=previousMode || RootAccess.requesting();
         LinearLayout header=row();header.setGravity(Gravity.CENTER_VERTICAL);
         TextView returnButton=SpaceStyle.button(c,"‹");returnButton.setTextSize(28);returnButton.setContentDescription("返回上一页");returnButton.setOnClickListener(v->back.run());header.addView(returnButton,new LayoutParams(dp(48),dp(48)));
-        TextView title=SpaceStyle.text(c,"设置",20,SpaceStyle.WHITE);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        TextView title=SpaceStyle.text(c,"设置",19,SpaceStyle.INK);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);title.setMaxLines(1);
         LayoutParams titleParams=new LayoutParams(0,-2,1);titleParams.leftMargin=dp(12);header.addView(title,titleParams);
-        header.addView(rotateButton,new LayoutParams(dp(64),dp(48)));
-        angleState=SpaceStyle.text(c,"等待角度",11,SpaceStyle.MUTED);angleState.setGravity(Gravity.END);header.addView(angleState);
+        header.addView(rotateButton,new LayoutParams(dp(66),dp(46)));
         addView(header,new LayoutParams(-1,dp(48)));
 
-        ScrollView scroll=new ScrollView(c);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);scroll.setClipToPadding(false);
-        LinearLayout content=column();content.setPadding(0,dp(12),0,dp(4));scroll.addView(content,new ScrollView.LayoutParams(-1,-2));
+        scroll=new ScrollView(c);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);scroll.setClipToPadding(false);
+        content=column();primary=column();secondary=column();
+        content.setPadding(0,dp(8),0,dp(4));scroll.addView(content,new ScrollView.LayoutParams(-1,-2));
         LayoutParams scrollParams=new LayoutParams(-1,0,1);scrollParams.topMargin=dp(2);addView(scroll,scrollParams);
 
-        LinearLayout autoCard=row();autoCard.setGravity(Gravity.CENTER_VERTICAL);autoCard.setPadding(dp(16),dp(14),dp(12),dp(14));autoCard.setBackground(SpaceStyle.glass(c,22,0x344E6898));
-        LinearLayout autoLabels=column();TextView autoTitle=SpaceStyle.text(c,"自动悬停",16,SpaceStyle.WHITE);autoTitle.setTypeface(Typeface.DEFAULT,Typeface.BOLD);autoLabels.addView(autoTitle);
+        autoCard=row();autoCard.setGravity(Gravity.CENTER_VERTICAL);autoCard.setPadding(dp(16),dp(8),dp(12),dp(8));autoCard.setBackground(SpaceStyle.glass(c,22,SpaceStyle.CARD));
+        LinearLayout autoLabels=column();TextView autoTitle=SpaceStyle.text(c,"自动悬停",16,SpaceStyle.INK);autoTitle.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        LinearLayout autoLine=row();autoLine.setGravity(Gravity.CENTER_VERTICAL);
+        autoLine.addView(autoTitle,new LayoutParams(0,-2,1));
+        angleState=SpaceStyle.text(c,"",12,SpaceStyle.ACCENT);angleState.setPadding(dp(4),0,dp(6),0);
+        autoLine.addView(angleState);autoLabels.addView(autoLine);
         autoState=SpaceStyle.text(c,"半展开时自动进入",11,SpaceStyle.MUTED);LayoutParams subtitle=new LayoutParams(-1,-2);subtitle.topMargin=dp(6);autoLabels.addView(autoState,subtitle);autoCard.addView(autoLabels,new LayoutParams(0,-2,1));
         auto=new GlassToggle(c);auto.setContentDescription("自动悬停开关");auto.setMinHeight(dp(48));autoCard.addView(auto,new LayoutParams(dp(56),dp(48)));
-        auto.setOnCheckedChangeListener((button,enabled)->{if(!refreshing){actions.setAuto(enabled);main.post(this::refresh);}});addCard(content,autoCard,0);
+        auto.setOnCheckedChangeListener((button,enabled)->{if(!refreshing){actions.setAuto(enabled);main.post(this::refresh);}});
 
-        LinearLayout access=column();
-        access.setPadding(dp(16),dp(14),dp(16),dp(14));
-        access.setBackground(SpaceStyle.glass(c,22,0x344E6898));
+        access=column();
+        access.setPadding(dp(14),dp(11),dp(14),dp(11));
+        access.setBackground(SpaceStyle.glass(c,22,SpaceStyle.CARD));
         LinearLayout caption=row();caption.setGravity(Gravity.CENTER_VERTICAL);
-        TextView heading=SpaceStyle.text(c,"授权方式",16,SpaceStyle.WHITE);
+        TextView heading=SpaceStyle.text(c,"授权方式",16,SpaceStyle.INK);
         heading.setTypeface(Typeface.DEFAULT,Typeface.BOLD);caption.addView(heading,new LayoutParams(0,-2,1));
+        heading.setMaxLines(1);heading.setAutoSizeTextTypeUniformWithConfiguration(11,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         accessStatus=SpaceStyle.text(c,"",11,SpaceStyle.ACCENT);
         accessStatus.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-        caption.addView(accessStatus);access.addView(caption);
+        accessStatus.setGravity(Gravity.END);accessStatus.setMaxLines(1);
+        accessStatus.setAutoSizeTextTypeUniformWithConfiguration(8,11,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        caption.addView(accessStatus,new LayoutParams(0,-2,1.45f));access.addView(caption);
         LinearLayout tabs=row();
         shizukuTab=SpaceStyle.button(c,"Shizuku");rootTab=SpaceStyle.button(c,"Root");
         shizukuTab.setOnClickListener(v->{previewRoot=false;refresh();scroll.post(()->scroll.smoothScrollTo(0,access.getTop()));});
         rootTab.setOnClickListener(v->{previewRoot=true;refresh();scroll.post(()->scroll.smoothScrollTo(0,access.getTop()));});
         tabs.addView(shizukuTab,new LayoutParams(0,dp(48),1));
         LayoutParams other=new LayoutParams(0,dp(48),1);other.leftMargin=dp(8);tabs.addView(rootTab,other);
-        LayoutParams tabParams=new LayoutParams(-1,-2);tabParams.topMargin=dp(12);access.addView(tabs,tabParams);
+        LayoutParams tabParams=new LayoutParams(-1,-2);tabParams.topMargin=dp(9);access.addView(tabs,tabParams);
         accessHint=SpaceStyle.text(c,"",12,SpaceStyle.MUTED);accessHint.setLineSpacing(dp(3),1);
-        accessHint.setPadding(dp(2),dp(10),dp(2),dp(10));access.addView(accessHint,new LayoutParams(-1,-2));
+        accessHint.setPadding(dp(2),dp(8),dp(2),dp(8));access.addView(accessHint,new LayoutParams(-1,-2));
         accessButton=SpaceStyle.button(c,"");accessButton.setFilterTouchesWhenObscured(true);
         accessButton.setOnClickListener(v->accessClicked());access.addView(accessButton,new LayoutParams(-1,-2));
-        addCard(content,access,dp(10));
 
         if(previewRoot&&!RootAccess.ready())scroll.post(()->scroll.scrollTo(0,access.getTop()));
-        LinearLayout rule=column();rule.setPadding(dp(16),dp(12),dp(16),dp(12));rule.setBackground(SpaceStyle.glass(c,22,0x204A6391));
-        LinearLayout range=row();range.setGravity(Gravity.CENTER_VERTICAL);TextView degrees=SpaceStyle.text(c,"110°–140°",24,SpaceStyle.WHITE);degrees.setTypeface(Typeface.DEFAULT,Typeface.BOLD);range.addView(degrees,new LayoutParams(0,-2,1));
-        TextView dwell=SpaceStyle.text(c,"连续 3 秒",11,SpaceStyle.ACCENT);dwell.setGravity(Gravity.CENTER);dwell.setPadding(dp(12),dp(7),dp(12),dp(7));dwell.setBackground(SpaceStyle.glass(c,15,0x2A7295CF));range.addView(dwell);rule.addView(range);
-        TextView details=SpaceStyle.text(c,"范围内进入 · 范围外退出",11,SpaceStyle.MUTED);LayoutParams detailParams=new LayoutParams(-1,-2);detailParams.topMargin=dp(8);rule.addView(details,detailParams);addCard(content,rule,dp(10));
+        rule=column();rule.setPadding(dp(16),dp(12),dp(16),dp(12));rule.setBackground(SpaceStyle.glass(c,22,0x204A6391));
+        LinearLayout range=row();range.setGravity(Gravity.CENTER_VERTICAL);TextView degrees=SpaceStyle.text(c,"110°–140°",24,SpaceStyle.INK);degrees.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        degrees.setMaxLines(1);degrees.setAutoSizeTextTypeUniformWithConfiguration(12,24,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        range.addView(degrees,new LayoutParams(0,-2,1));
+        TextView dwell=SpaceStyle.text(c,"连续 3 秒",11,SpaceStyle.ACCENT);dwell.setGravity(Gravity.CENTER);dwell.setPadding(dp(12),dp(7),dp(12),dp(7));dwell.setBackground(SpaceStyle.glass(c,15,SpaceStyle.TINT));range.addView(dwell);rule.addView(range);
+        TextView details=SpaceStyle.text(c,"范围内进入 · 范围外退出",11,SpaceStyle.MUTED);LayoutParams detailParams=new LayoutParams(-1,-2);detailParams.topMargin=dp(8);rule.addView(details,detailParams);
 
-        LinearLayout permissions=column();permissions.setPadding(dp(16),dp(2),dp(16),dp(2));permissions.setBackground(SpaceStyle.glass(c,22,0x24465E88));
+        permissions=column();permissions.setPadding(dp(12),dp(2),dp(12),dp(2));permissions.setBackground(SpaceStyle.glass(c,22,0x24465E88));
         overlayState=permissionRow(permissions,"悬浮窗权限",actions::overlayPermission);
-        addCard(content,permissions,dp(10));
-        TextView restart=SpaceStyle.button(c,"重新启动监测");restart.setOnClickListener(v->actions.restart());LayoutParams restartParams=new LayoutParams(-1,dp(48));restartParams.topMargin=dp(12);content.addView(restart,restartParams);
-        TextView footnote=SpaceStyle.text(c,"点击应用只打开所选分区；点击“双开”才启动组合。视频在上，游戏在下。",10,SpaceStyle.MUTED);footnote.setPadding(dp(4),dp(12),dp(4),0);footnote.setLineSpacing(dp(3),1);content.addView(footnote,new LayoutParams(-1,-2));refresh();
+        options=column();options.setPadding(dp(14),dp(4),dp(12),dp(6));
+        options.setBackground(SpaceStyle.glass(c,22,0x24465E88));
+        TextView swipeHint=SpaceStyle.text(c,"关闭后，左右滑动交给上方应用处理",11,SpaceStyle.MUTED);
+        swipeOption=option(options,"上屏横滑切应用",swipeHint,SpacePanel.SWIPE_APPS);
+        View divider=new View(c);divider.setBackgroundColor(SpaceStyle.DIVIDER);
+        options.addView(divider,new LayoutParams(-1,dp(1)));
+        glassHint=SpaceStyle.text(c,"",11,SpaceStyle.MUTED);
+        glassOption=option(options,"轻量玻璃",glassHint,SpacePanel.SIMPLE_GLASS);
+        restart=SpaceStyle.button(c,"重新启动监测");restart.setOnClickListener(v->actions.restart());
+        footnote=SpaceStyle.text(c,"点击应用单独打开。点「双开」可同时运行上屏视频和下屏游戏。",11,SpaceStyle.MUTED);
+        footnote.setPadding(dp(4),dp(10),dp(4),dp(6));footnote.setLineSpacing(dp(3),1);
+        arrangeCards(false);refresh();
+    }
+    @Override protected void onMeasure(int widthSpec,int heightSpec){
+        boolean split=MeasureSpec.getSize(widthSpec)>=dp(576)
+                && getResources().getConfiguration().fontScale<=1.25f;
+        if(split!=wide)arrangeCards(split);
+        super.onMeasure(widthSpec,heightSpec);
+    }
+    private void arrangeCards(boolean split){
+        wide=split;
+        primary.removeAllViews();secondary.removeAllViews();content.removeAllViews();
+        content.setOrientation(wide?HORIZONTAL:VERTICAL);
+        int gap=dp(10);
+        if(wide){
+            content.addView(primary,new LayoutParams(0,-2,1));
+            LayoutParams second=new LayoutParams(0,-2,1.08f);second.leftMargin=gap;
+            content.addView(secondary,second);
+        }
+        LinearLayout left=wide?primary:content,right=wide?secondary:content;
+        addCard(left,autoCard,0);
+        addCard(right,access,wide?0:gap);
+        addCard(left,rule,gap);addCard(left,permissions,gap);
+        addCard(right,options,gap);addCard(left,restart,gap);
+        addCard(right,footnote,0);
+    }
+    private CompoundButton option(LinearLayout parent,String title,TextView hint,String key){
+        LinearLayout item=row();item.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout labels=column();labels.setPadding(0,dp(10),dp(6),dp(10));
+        labels.addView(SpaceStyle.text(getContext(),title,14,SpaceStyle.INK));
+        hint.setPadding(0,dp(4),0,0);labels.addView(hint);
+        item.addView(labels,new LayoutParams(0,-2,1));
+        GlassToggle button=new GlassToggle(getContext());button.setContentDescription(title);
+        button.setOnCheckedChangeListener((view,checked)->{
+            if(!refreshing)AppCatalog.prefs(getContext()).edit().putBoolean(key,checked).apply();
+        });
+        item.addView(button,new LayoutParams(dp(56),dp(48)));
+        item.setOnClickListener(v->button.performClick());
+        parent.addView(item,new LayoutParams(-1,-2));
+        return button;
     }
     private TextView permissionRow(LinearLayout parent,String name,Runnable action){
         LinearLayout row=new GlassLayout(getContext());row.setPadding(dp(10),0,dp(10),0);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(52));row.setFocusable(true);row.setClickable(true);
-        TextView label=SpaceStyle.text(getContext(),name,13,SpaceStyle.WHITE);row.addView(label,new LayoutParams(0,-2,1));
+        TextView label=SpaceStyle.text(getContext(),name,13,SpaceStyle.INK);row.addView(label,new LayoutParams(0,-2,1));
         TextView state=SpaceStyle.text(getContext(),"",11,SpaceStyle.MUTED);row.addView(state);TextView chevron=SpaceStyle.text(getContext(),"  ›",20,SpaceStyle.MUTED);row.addView(chevron);row.setOnClickListener(v->action.run());row.setContentDescription(name);parent.addView(row,new LayoutParams(-1,-2));return state;
     }
-    public void fold(float angle,boolean available){angleState.setText(!available?"传感器不可用":Float.isNaN(angle)?"等待角度":Math.round(angle)+"°");}
+    void focusAccess(){
+        scroll.post(()->{
+            int y=wide?0:access.getTop();
+            if(access.getHeight()>scroll.getHeight())y+=access.getHeight()-scroll.getHeight();
+            scroll.scrollTo(0,Math.max(0,y));
+        });
+    }
+    public void fold(float angle,boolean available){
+        String state=available && FoldPolicy.valid(angle)?Math.round(angle)+"°":"";
+        if(hasSensor!=available){hasSensor=available;refresh();}
+        if(!state.contentEquals(angleState.getText()))angleState.setText(state);
+    }
     public void refresh(){
-        refreshing=true;boolean enabled=AppCatalog.prefs(getContext()).getBoolean("auto",false);auto.setChecked(enabled);autoState.setText(enabled?"已开启 · 半展开时自动进入":"已关闭 · 可手动打开应用");refreshing=false;
-        overlayState.setText(Settings.canDrawOverlays(getContext())?"已允许":"去开启");
+        refreshing=true;
+        boolean enabled=AppCatalog.prefs(getContext()).getBoolean("auto",false);
+        boolean overlay=Settings.canDrawOverlays(getContext());
+        if(auto.isChecked()!=enabled)auto.setChecked(enabled);
+        auto.setEnabled(hasSensor || enabled);
+        swipeOption.setChecked(AppCatalog.prefs(getContext()).getBoolean(SpacePanel.SWIPE_APPS,true));
+        glassOption.setChecked(AppCatalog.prefs(getContext()).getBoolean(SpacePanel.SIMPLE_GLASS,false));
+        boolean saving=getContext().getSystemService(PowerManager.class).isPowerSaveMode();
+        String effect=saving?"系统省电模式下已临时启用":glassOption.isChecked()?"保留高光，关闭实时折射和背景取样":"省电模式下自动启用，减少背景取样";
+        if(!effect.contentEquals(glassHint.getText()))glassHint.setText(effect);
+        String state=enabled?(overlay?"已开启 · 半展开时自动进入":"待开启悬浮窗权限"):"已关闭 · 可手动打开应用";
+        if(!hasSensor)state=enabled?"传感器暂不可用，监测已暂停":"无铰链传感器，可手动打开";
+        if(!state.contentEquals(autoState.getText()))autoState.setText(state);
+        refreshing=false;
+        String overlayText=overlay?"已允许":"去开启";
+        if(!overlayText.contentEquals(overlayState.getText()))overlayState.setText(overlayText);
         refreshAccess();
     }
     private int action(){
@@ -112,7 +204,7 @@ public final class SettingsPanel extends LinearLayout {
         boolean pending=RootAccess.requesting(),busy=HostBinding.draining();
         if(pending)previewRoot=true;
         shizukuTab.setSelected(!previewRoot);rootTab.setSelected(previewRoot);
-        shizukuTab.setAlpha(previewRoot?.58f:1f);rootTab.setAlpha(previewRoot?1f:.58f);
+        shizukuTab.setTextColor(previewRoot?SpaceStyle.MUTED:SpaceStyle.INK);rootTab.setTextColor(previewRoot?SpaceStyle.INK:SpaceStyle.MUTED);
         String shizukuLabel=previewRoot?"Shizuku":"✓  Shizuku",rootLabel=previewRoot?"✓  Root":"Root";
         if(!shizukuLabel.contentEquals(shizukuTab.getText()))shizukuTab.setText(shizukuLabel);
         if(!rootLabel.contentEquals(rootTab.getText()))rootTab.setText(rootLabel);
@@ -146,7 +238,7 @@ public final class SettingsPanel extends LinearLayout {
                 status="正在收起分区…";hint="等待应用返回后台。";button="";break;
             default:
                 status=granted?"Shizuku · 已连接":online?"Shizuku · 待授权":"Shizuku · 未启动";
-                hint="默认方式，无需 Root。启动 Shizuku 并授权折境空间即可使用分区。";
+                hint=granted?"分区服务已就绪，无需 Root。":online?"允许折境空间使用 Shizuku 即可开启分区。":"请先启动 Shizuku，无需 Root。";
                 button=granted?"":online?"授权 Shizuku":"打开 Shizuku";
         }
         if(!status.contentEquals(accessStatus.getText()))accessStatus.setText(status);
@@ -155,8 +247,22 @@ public final class SettingsPanel extends LinearLayout {
         if(!button.contentEquals(accessButton.getText()))accessButton.setText(button);
         accessButton.setVisibility(button.isEmpty()?GONE:VISIBLE);
     }
-    @Override protected void onAttachedToWindow(){super.onAttachedToWindow();main.post(check);}
-    @Override protected void onDetachedFromWindow(){main.removeCallbacks(check);super.onDetachedFromWindow();}
+    @Override protected void onAttachedToWindow(){
+        super.onAttachedToWindow();
+        HostBinding.observe(update);
+        Shizuku.addBinderReceivedListener(received);
+        Shizuku.addBinderDeadListener(dead);
+        Shizuku.addRequestPermissionResultListener(permission);
+        update.run();
+    }
+    @Override protected void onDetachedFromWindow(){
+        HostBinding.forget(update);
+        Shizuku.removeBinderReceivedListener(received);
+        Shizuku.removeBinderDeadListener(dead);
+        Shizuku.removeRequestPermissionResultListener(permission);
+        main.removeCallbacks(check);
+        super.onDetachedFromWindow();
+    }
     private void addCard(LinearLayout parent,View card,int margin){LayoutParams p=new LayoutParams(-1,-2);p.topMargin=margin;parent.addView(card,p);}
     private LinearLayout row(){return new LinearLayout(getContext());}
     private LinearLayout column(){LinearLayout view=row();view.setOrientation(VERTICAL);return view;}

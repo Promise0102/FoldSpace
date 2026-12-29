@@ -67,7 +67,27 @@ fn classify(package: &str, label: &str, video: bool, game: bool) -> i32 {
     if video {
         return VIDEO;
     }
-    let text = format!("{package} {label}").to_lowercase();
+    // Launcher metadata is often missing from these packages, and their
+    // localized titles do not always contain the word "video".
+    if matches!(
+        package,
+        "tv.danmaku.bili"
+            | "tv.danmaku.bilibilihd"
+            | "com.tencent.qqlive"
+            | "com.smile.gifmaker"
+            | "com.ss.android.article.video"
+            | "com.ss.android.ugc.aweme"
+            | "com.google.android.youtube"
+            | "org.videolan.vlc"
+            | "com.netflix.mediaclient"
+    ) {
+        return VIDEO;
+    }
+    let mut text = String::with_capacity(package.len() + label.len() + 1);
+    text.push_str(package);
+    text.push(' ');
+    text.push_str(label);
+    text.make_ascii_lowercase();
     if VIDEO_WORDS.iter().any(|word| text.contains(word)) {
         VIDEO
     } else if GAME_WORDS.iter().any(|word| text.contains(word)) {
@@ -91,7 +111,7 @@ fn score(package: &str, recent: i64) -> i64 {
         recent
     } else if package == "com.ss.android.ugc.aweme" {
         900
-    } else if package.contains("bilibili") {
+    } else if package == "tv.danmaku.bili" || package.contains("bilibili") {
         800
     } else {
         0
@@ -106,29 +126,45 @@ fn ranked(
     category: i32,
     saved: &str,
 ) -> Vec<i32> {
-    let mut indices = directory(kinds, category);
-    indices.sort_by_key(|&index| {
-        let i = index as usize;
-        let saved_choice = category != ALL && !saved.is_empty() && packages[i] == saved;
-        Reverse((saved_choice, score(&packages[i], recent[i])))
-    });
-    indices.truncate(if category == ALL { 4 } else { 1 });
-    indices
+    // Partial selection needs at most four entries. Index preserves the original
+    // collated order even with many identical timestamps.
+    let limit = if category == ALL { 4 } else { 1 };
+    let mut top = Vec::with_capacity(limit + 1);
+    for (i, &kind) in kinds.iter().enumerate() {
+        if !matches!(kind, VIDEO | GAME) || (category != ALL && kind != category) {
+            continue;
+        }
+        let pinned = category != ALL && !saved.is_empty() && packages[i] == saved;
+        let entry = (Reverse((pinned, score(&packages[i], recent[i]))), i);
+        let pos = top.partition_point(|item| item < &entry);
+        if pos < limit {
+            top.insert(pos, entry);
+            top.truncate(limit);
+        }
+    }
+    top.into_iter().map(|(_, i)| i as i32).collect()
 }
 
 fn next_video(kinds: &[i32], current: i32, direction: i32) -> i32 {
-    let videos = directory(kinds, VIDEO);
-    if videos.is_empty() || !matches!(direction, -1 | 1) {
+    if kinds.is_empty() || !matches!(direction, -1 | 1) {
         return -1;
     }
-    match videos.iter().position(|&index| index == current) {
-        Some(_) if videos.len() == 1 => -1,
-        Some(i) => {
-            videos[(i as i64 + i64::from(direction)).rem_euclid(videos.len() as i64) as usize]
+    let known = kinds.get(current as usize) == Some(&VIDEO);
+    let len = kinds.len() as i64;
+    let mut index = if known {
+        i64::from(current)
+    } else if direction > 0 {
+        -1
+    } else {
+        0
+    };
+    for _ in 0..len - i64::from(known) {
+        index = (index + i64::from(direction)).rem_euclid(len);
+        if kinds[index as usize] == VIDEO {
+            return index as i32;
         }
-        // The foreground app can be adopted before (or outside) catalog discovery.
-        None => videos[if direction == 1 { 0 } else { videos.len() - 1 }],
     }
+    -1
 }
 
 #[derive(Clone, Copy)]
@@ -274,29 +310,30 @@ fn layout(
     let bottom = bottom.clamp(0, h / 2);
     let margin = dp(if w as f32 / density > 700.0 {
         32.0
+    } else if w as f32 / density < 360.0 {
+        12.0
     } else {
         22.0
-    });
+    })
+    .min(w / 4);
     let split = h / 2;
     let inner = (w - margin * 2).max(1);
-    let panel_h = dp(120.0).max(h - split - bottom - dp(24.0));
+    let lower_h = (h - split - bottom).max(1);
+    let pad = dp(10.0).min(lower_h / 8);
+    let panel_h = (lower_h - dp(24.0).min(lower_h / 4)).max(1);
+    let title_top = (top + dp(8.0)).min((split - 1).max(0));
     let (upper_x, upper_y, upper_w, upper_h) = if hosted {
         (0, 0, w, split)
     } else {
-        (
-            margin,
-            top + dp(8.0),
-            inner,
-            dp(110.0).max(split - top - dp(8.0)),
-        )
+        (margin, title_top, inner, (split - title_top).max(1))
     };
     let (side_y, side_w, side_h) = if expanded {
-        (split + dp(12.0), dp(76.0), panel_h)
+        (split + dp(12.0).min(lower_h / 8), dp(76.0).min(w), panel_h)
     } else {
-        let height = dp(88.0);
+        let height = dp(88.0).min(lower_h);
         (
             split + ((h - split - height - bottom) / 2).max(0),
-            dp(24.0),
+            dp(24.0).min(w),
             height,
         )
     };
@@ -306,7 +343,7 @@ fn layout(
         upper_w,
         upper_h,
         margin,
-        split + dp(10.0),
+        split + pad,
         inner,
         panel_h,
         0,
@@ -552,7 +589,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn narrow_modes_keep_panels_and_handle_inside_their_half() {
+        for w in [320, 640, 1080, 1792, 2120] {
+            for h in [480, 600, 1080, 1793, 2120] {
+                for scale in [1.0, 2.0, 2.8125, 4.0] {
+                    for expanded in [true, false] {
+                        let b = layout(w, h, scale, 66, 120, false, expanded);
+                        assert!(b[1] + b[3] <= h / 2);
+                        for i in [4, 12] {
+                            assert!(b[i] >= 0 && b[i] + b[i + 2] <= w);
+                            assert!(b[i + 1] >= h / 2 && b[i + 1] + b[i + 3] <= h - 120);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bounded_ranking_agrees_with_a_full_stable_sort() {
+        for count in [0, 1, 3, 4, 5, 17, 63, 4096] {
+            let packages: Vec<_> = (0..count).map(|i| format!("app.{i}")).collect();
+            let kinds: Vec<_> = (0..count).map(|i| i % 3).collect();
+            let times: Vec<_> = (0..count).map(|i| i64::from((i * 17) % 23)).collect();
+            for kind in [ALL, VIDEO, GAME] {
+                let mut expected = directory(&kinds, kind);
+                expected.sort_by_key(|&i| Reverse((kind != ALL && i == 3, times[i as usize])));
+                expected.truncate(if kind == ALL { 4 } else { 1 });
+                assert_eq!(expected, ranked(&packages, &kinds, &times, kind, "app.3"));
+            }
+        }
+    }
+
+    #[test]
     fn launcher_metadata_and_localized_names() {
+        assert_eq!(classify("tv.danmaku.bili", "B站", false, false), VIDEO);
+        assert_eq!(classify("com.smile.gifmaker", "Kwai", false, false), VIDEO);
         assert_eq!(classify("unknown.aweme", "抖音", true, true), GAME);
         assert_eq!(
             classify("com.tencent.sgame", "王者荣耀", true, false),
